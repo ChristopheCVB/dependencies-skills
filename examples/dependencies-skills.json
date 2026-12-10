@@ -1,0 +1,12 @@
+{
+  "projects": [
+    "web"
+  ],
+  "mappings": [
+    {
+      "dependency": "@example/ui",
+      "name": "ui",
+      "source": "example/ui"
+    }
+  ]
+}
