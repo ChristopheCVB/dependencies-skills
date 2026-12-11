@@ -136,8 +136,3 @@ After Release Please creates a tag, run **Release to npm** on that tag. For
 example, run `gh workflow run release.yml --ref v1.0.1`. The workflow publishes
 the tested tarball after CI passes for versions after the manual `1.0.0`
 bootstrap.
-
-In npm's trusted publisher settings, select GitHub Actions. Set the owner to
-`ChristopheCVB`, repository to `dependencies-skills`, and workflow filename
-to `release.yml`. Leave the environment blank and allow direct `npm publish`.
-[npm trusted publishing setup](https://docs.npmjs.com/trusted-publishers/)
