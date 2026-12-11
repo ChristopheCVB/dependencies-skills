@@ -172,13 +172,14 @@ jobs:
           {
             echo "## Verified ${RELEASE_TAG} tarball"
             echo
-            echo "- Original run ID: `${GITHUB_RUN_ID}`"
-            echo "- [Tested artifact ID ${RELEASE_ARTIFACT_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${RELEASE_ARTIFACT_ID})"
-            echo "- Commit: `${RELEASE_SHA}`"
-            echo "- SHA-512 SRI: `${RELEASE_INTEGRITY}`"
+            printf -- '- Original run ID: `%s`\n' "$GITHUB_RUN_ID"
+            printf -- '- [Tested artifact ID %s](%s/%s/actions/runs/%s/artifacts/%s)\n' \
+              "$RELEASE_ARTIFACT_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$RELEASE_ARTIFACT_ID"
+            printf -- '- Commit: `%s`\n' "$RELEASE_SHA"
+            printf -- '- SHA-512 SRI: `%s`\n' "$RELEASE_INTEGRITY"
             if [[ "$GITHUB_SHA" != "$RELEASE_SHA" ]]; then
               echo
-              echo "The workflow SHA differs from the release commit. Dispatch this workflow on `${RELEASE_TAG}` with `recover-publish` and the IDs above."
+              printf 'The workflow SHA differs from the release commit. Dispatch this workflow on `%s` with `recover-publish` and the IDs above.\n' "$RELEASE_TAG"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
