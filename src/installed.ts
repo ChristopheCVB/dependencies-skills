@@ -25,7 +25,7 @@ function skillName(file: string): string | undefined {
   }
   if (!isRecord(data) || typeof data.name !== 'string' || typeof data.description !== 'string') return
   const cleanMetadata = (value: string) => stripVTControlCharacters(value)
-    // eslint-disable-next-line no-control-regex -- Match Vercel Skills metadata sanitization.
+    // oxlint-disable-next-line no-control-regex -- Match Vercel Skills metadata sanitization.
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
     .replace(/[\r\n]+/g, ' ').trim()
   const name = cleanMetadata(data.name)

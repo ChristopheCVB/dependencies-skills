@@ -56,8 +56,10 @@ docs/agents/          Issue tracker, triage, and domain documentation convention
 
 Use the Node and package-manager versions declared in `package.json`, with
 Bun from `mise.toml` for the Bun fixtures. Install with
-`pnpm install --frozen-lockfile`. Run `pnpm lint` and `pnpm typecheck` to
-check the source, tests, and TypeScript tooling configuration. `pnpm build`
+`pnpm install --frozen-lockfile`. Run `pnpm lint`, `pnpm format:check`, and
+`pnpm typecheck` to check the source, tests, and TypeScript tooling
+configuration. Apply lint fixes with `pnpm lint:fix` and format with
+`pnpm format`. `pnpm build`
 compiles the runtime source from `src/` into `dist/`. Run the local executable
 with `node dist/cli.js --help` after building.
 
