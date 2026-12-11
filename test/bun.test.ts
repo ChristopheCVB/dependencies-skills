@@ -3,12 +3,11 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import spawn from 'cross-spawn'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
-const repository = fileURLToPath(new URL('../', import.meta.url))
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-bun-test-'))
 const upstream = join(temporary, 'upstream')
 const gitUpstream = join(temporary, 'Git upstream')
@@ -29,7 +28,6 @@ const env = {
   BUN_INSTALL_CACHE_DIR: join(temporary, 'bun-cache'),
   npm_config_cache: join(temporary, 'npm-cache'),
 }
-let tarball: string
 
 function git(...args: string[]) {
   return execFileSync('git', args, { cwd: upstream, encoding: 'utf8' }).trim()
@@ -43,14 +41,12 @@ function document(version: string) {
   return `---\nname: ${skill}\ndescription: Example math guide\n---\n\nGuide for version ${version}.\n`
 }
 
-function call(cwd: string, bin: string, args: string[], environment = env) {
-  const { status, stdout, stderr, error } = spawn.sync(bin, args, { cwd, env: environment, encoding: 'utf8' })
-  if (error) throw error
-  return { status, output: stdout + stderr, stdout }
+function call(cwd: string, bin: string, args: string[]) {
+  return runFixtureCommand(cwd, bin, args, env)
 }
 
 function cli(root: string, ...args: string[]) {
-  return call(root, 'npx', ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args])
+  return runPackedCli(root, args, env)
 }
 
 function configure(root: string, projects: string[]) {
@@ -98,10 +94,6 @@ function consumer(name: string, linker = 'hoisted') {
 }
 
 beforeAll(() => {
-  const pack = call(repository, 'npm', ['pack', '--json', '--pack-destination', temporary])
-  expect(pack.status, pack.output).toBe(0)
-  tarball = join(temporary, JSON.parse(pack.stdout)[0].filename)
-
   mkdirSync(join(upstream, 'skills', skill), { recursive: true })
   git('init', '-q')
   for (const version of versions) {
@@ -308,8 +300,7 @@ globalThis.fetch = (input, ...options) => {
     GIT_CONFIG_VALUE_2: `https://github.com/${archiveSource}.git`,
     NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
   }
-  const command = (...args: string[]) => call(root, 'npx',
-    ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args], archiveEnv)
+  const command = (...args: string[]) => runPackedCli(root, args, archiveEnv)
   const lock = join(root, 'bun.lock')
   const markerFile = join(installed, '.bun-tag')
   mkdirSync(installed, { recursive: true })

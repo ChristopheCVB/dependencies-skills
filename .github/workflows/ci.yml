@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        description: Exact checkout commit for a release
+        type: string
+      tag:
+        description: Tag whose peeled commit must match the release SHA
+        type: string
+      version:
+        description: Release version expected in both manifests
+        type: string
+    outputs:
+      artifact-id:
+        description: Immutable Actions artifact ID for the tested tarball and metadata
+        value: ${{ jobs.pack.outputs.artifact-id }}
+      filename:
+        description: Tested npm tarball filename
+        value: ${{ jobs.pack.outputs.filename }}
+      integrity:
+        description: SHA-512 SRI of the tarball bytes
+        value: ${{ jobs.pack.outputs.integrity }}
+      sha:
+        description: Commit from which the tarball was packed
+        value: ${{ jobs.pack.outputs.sha }}
+      tag:
+        description: Verified release tag, empty on pull requests
+        value: ${{ jobs.pack.outputs.tag }}
+      version:
+        description: Verified package version
+        value: ${{ jobs.pack.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      filename: ${{ steps.pack.outputs.filename }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+      sha: ${{ steps.pack.outputs.sha }}
+      tag: ${{ steps.pack.outputs.tag }}
+      version: ${{ steps.pack.outputs.version }}
+    env:
+      RELEASE_SHA: ${{ inputs.sha || github.sha }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - name: Run source tests
+        env:
+          DEPENDENCIES_SKILLS_TEST_SOURCE_ONLY: '1'
+        run: pnpm test test/cli.test.ts
+      - name: Pack and verify the npm tarball
+        id: pack
+        run: node scripts/release-artifact.mjs pack "$RUNNER_TEMP/release-artifact-${GITHUB_RUN_ATTEMPT}"
+      - name: Retain the tarball and SHA-512 metadata
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-tarball-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-artifact-${{ github.run_attempt }}
+          if-no-files-found: error
+          compression-level: 0
+
+  packed-cli:
+    needs: pack
+    name: Packed CLI on ${{ matrix.os }} with Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ['22.20.0', '22.x', '24.x', '26.x']
+    env:
+      RELEASE_SHA: ${{ needs.pack.outputs.sha }}
+      RELEASE_TAG: ${{ needs.pack.outputs.tag }}
+      RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_INTEGRITY: ${{ needs.pack.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: ${{ matrix.node }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: actions/download-artifact@v8
+        id: download
+        with:
+          artifact-ids: ${{ needs.pack.outputs.artifact-id }}
+          path: ${{ runner.temp }}/tested npm artifact
+      - name: Verify the downloaded tarball
+        env:
+          ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
+        shell: bash
+        run: node scripts/release-artifact.mjs verify "$ARTIFACT_DIRECTORY"
+      - name: Pin npm for consumer fixtures
+        shell: bash
+        run: |
+          npm_tools="$RUNNER_TEMP/fixture-npm"
+          npm install --prefix "$npm_tools" --no-audit --no-fund npm@10.9.3
+          printf '%s\n' "$npm_tools/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Show fixture tools
+        shell: bash
+        run: |
+          node --version
+          test "$(npm --version)" = 10.9.3
+          npm --version
+          pnpm --version
+          bun --version
+          git --version
+      - name: Test the exact tarball via npx
+        env:
+          DEPENDENCIES_SKILLS_TEST_TARBALL: ${{ steps.download.outputs.download-path }}/${{ needs.pack.outputs.filename }}
+        run: pnpm test

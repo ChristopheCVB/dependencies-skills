@@ -3,14 +3,16 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import spawn from 'cross-spawn'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { list } from 'tar'
+import { afterAll, beforeAll, expect, inject, it } from 'vitest'
+import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
 const repository = fileURLToPath(new URL('../', import.meta.url))
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-test-'))
 const upstream = join(temporary, 'upstream')
 const cli = join(repository, 'dist/index.js')
 const node = process.execPath
+const sourceOnly = process.env.DEPENDENCIES_SKILLS_TEST_SOURCE_ONLY === '1'
 const configName = 'dependencies-skills.json'
 const source = 'example/ui'
 const genericSource = 'https://git.example.test:8443/Team/Example'
@@ -45,15 +47,14 @@ function writeJson(file: string, value: unknown) {
 }
 
 function command(cwd: string, args: string[]) {
+  if (!sourceOnly) return runPackedCli(cwd, args, env)
   const { status, stdout, stderr, error } = spawnSync(node, [cli, ...args], { cwd, env, encoding: 'utf8' })
   if (error) throw error
   return { status, output: stdout + stderr }
 }
 
 function call(cwd: string, bin: string, args: string[]) {
-  const { status, stdout, stderr, error } = spawn.sync(bin, args, { cwd, env, encoding: 'utf8' })
-  if (error) throw error
-  return { status, output: stdout + stderr, stdout }
+  return runFixtureCommand(cwd, bin, args, env)
 }
 
 function manualConsumer(name: string) {
@@ -80,7 +81,7 @@ snapshots:
 }
 
 beforeAll(() => {
-  execFileSync(node, [join(repository, 'node_modules/typescript/bin/tsc'), '-p', repository])
+  if (sourceOnly) execFileSync(node, [join(repository, 'node_modules/typescript/bin/tsc'), '-p', repository])
   mkdirSync(join(upstream, 'skills/ui-guide'), { recursive: true })
   git('init', '-q')
   writeFileSync(join(upstream, 'skills/ui-guide/SKILL.md'), skillDocument)
@@ -106,16 +107,40 @@ it('reports read-only drift for the root registry dependency', () => {
   expect(readFileSync(lock, 'utf8')).toBe(original)
 })
 
-it('runs help, version, check, sync, and recheck from the packed CLI via npx', () => {
-  const pack = call(repository, 'npm', ['pack', '--json', '--pack-destination', temporary])
-  expect(pack.status, pack.output).toBe(0)
-  const [{ filename, files }] = JSON.parse(pack.stdout)
-  const paths = files.map(({ path }: { path: string }) => path)
-  expect(paths).toEqual(expect.arrayContaining([
-    'dist/index.js', 'dist/config.js', 'dist/installed.js', 'dist/pnpm.js', 'dist/project.js',
-    'package.json', 'README.md', 'LICENSE',
+it.skipIf(sourceOnly)('runs help, version, check, sync, and recheck from the packed CLI via npx', () => {
+  const tarball = inject('tarball')
+  const archive = new Map<string, Buffer[]>()
+  list({
+    file: tarball,
+    sync: true,
+    strict: true,
+    onReadEntry(entry) {
+      expect(entry.type).toBe('File')
+      expect(archive.has(entry.path)).toBe(false)
+      const chunks: Buffer[] = []
+      archive.set(entry.path, chunks)
+      if (['package/package.json', 'package/dist/index.js', 'package/LICENSE'].includes(entry.path)) {
+        entry.on('data', (chunk) => chunks.push(chunk))
+      }
+    },
+  })
+  expect([...archive.keys()]).toEqual(expect.arrayContaining([
+    'package/dist/index.js', 'package/dist/config.js', 'package/dist/installed.js',
+    'package/dist/pnpm.js', 'package/dist/project.js',
+    'package/package.json', 'package/README.md', 'package/LICENSE',
   ]))
-  expect(paths).not.toContain('index.ts')
+  expect([...archive.keys()].every((path) => /^package\/(dist\/[a-z0-9-]+\.js|package\.json|README\.md|LICENSE|NOTICE(?:\.md)?)$/.test(path))).toBe(true)
+  const contents = (path: string) => Buffer.concat(archive.get(path) ?? []).toString('utf8')
+  expect(contents('package/dist/index.js')).toMatch(/^#!\/usr\/bin\/env node\r?\n/)
+  expect(contents('package/LICENSE')).toMatch(/^MIT License/)
+  const manifest = JSON.parse(contents('package/package.json'))
+  const expectedVersion = JSON.parse(readFileSync(join(repository, 'package.json'), 'utf8')).version
+  expect(manifest).toMatchObject({
+    name: 'dependencies-skills',
+    version: expectedVersion,
+    license: 'MIT',
+    bin: { 'dependencies-skills': './dist/index.js' },
+  })
 
   const root = join(temporary, 'packed consumer')
   const managerLock = join(root, 'pnpm-lock.yaml')
@@ -138,8 +163,7 @@ it('runs help, version, check, sync, and recheck from the packed CLI via npx', (
   const install = call(root, 'pnpm', [...installArgs, '--frozen-lockfile'])
   expect(install.status, install.output).toBe(0)
 
-  const tarball = join(temporary, filename)
-  const npx = (...args: string[]) => call(root, 'npx', ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args])
+  const npx = (...args: string[]) => runPackedCli(root, args, env)
   const help = npx('--help')
   const checkHelp = npx('check', '-h')
   const version = npx('--version')
@@ -150,7 +174,7 @@ it('runs help, version, check, sync, and recheck from the packed CLI via npx', (
   expect(checkHelp.stdout).toContain('--config')
   expect(checkHelp.stdout).toContain('--package-manager')
   expect(version.status, version.output).toBe(0)
-  expect(version.stdout.trim()).toBe('1.0.0')
+  expect(version.stdout.trim()).toBe(expectedVersion)
 
   const lockContents = readFileSync(managerLock, 'utf8')
   const originalSharedLock = readFileSync(sharedLock, 'utf8')
@@ -413,7 +437,7 @@ packages:
   expect(result.status, result.output).toBe(1)
 })
 
-it('vendors the exact generic Git commit through the packed CLI after the dependency tag moves', () => {
+it.skipIf(sourceOnly)('vendors the exact generic Git commit through the packed CLI after the dependency tag moves', () => {
   const skill = join(gitUpstream, 'skills/ui-guide/SKILL.md')
   mkdirSync(join(skill, '..'), { recursive: true })
   gitIn(gitUpstream, 'init', '-q')
@@ -447,11 +471,7 @@ it('vendors the exact generic Git commit through the packed CLI after the depend
   gitIn(gitUpstream, 'tag', '-f', 'moving')
   gitIn(gitUpstream, 'tag', 'v1.0.0')
 
-  const pack = call(repository, 'npm', ['pack', '--json', '--pack-destination', temporary])
-  expect(pack.status, pack.output).toBe(0)
-  const [{ filename }] = JSON.parse(pack.stdout)
-  const tarball = join(temporary, filename)
-  const npx = (...args: string[]) => call(root, 'npx', ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args])
+  const npx = (...args: string[]) => runPackedCli(root, args, env)
   const config = join(root, configName)
   const mapping = { dependency: 'kit-alias', name: 'ui-guide', source: genericSource }
   const configure = (mapped: Record<string, unknown>, projects = ['.']) => writeJson(config, { projects, mappings: [mapped] })

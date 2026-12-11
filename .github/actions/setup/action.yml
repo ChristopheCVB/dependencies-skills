@@ -1,0 +1,16 @@
+name: Install project dependencies
+description: Set up pnpm and Node and install the locked project dependencies
+inputs:
+  node:
+    description: Node version for project tooling or packed CLI tests
+    default: '26.14.0'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: ${{ inputs.node }}
+        package-manager-cache: false
+    - uses: pnpm/action-setup@v6
+    - run: pnpm install --frozen-lockfile
+      shell: bash

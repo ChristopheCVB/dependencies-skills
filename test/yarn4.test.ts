@@ -3,11 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlink
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import spawn from 'cross-spawn'
+import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
-const repository = fileURLToPath(new URL('../', import.meta.url))
 const yarnCli = createRequire(import.meta.url).resolve('@yarnpkg/cli-dist/bin/yarn.js')
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-yarn4-test-'))
 const upstream = join(temporary, 'upstream')
@@ -28,7 +27,6 @@ const env = {
   YARN_GLOBAL_FOLDER: join(temporary, 'yarn-global'),
   npm_config_cache: join(temporary, 'npm-cache'),
 }
-let tarball: string
 let newerCommit: string
 
 function git(...args: string[]) {
@@ -44,13 +42,11 @@ function document(version: string, name = skill) {
 }
 
 function call(cwd: string, bin: string, args: string[]) {
-  const { status, stdout, stderr, error } = spawn.sync(bin, args, { cwd, env, encoding: 'utf8' })
-  if (error) throw error
-  return { status, output: stdout + stderr, stdout }
+  return runFixtureCommand(cwd, bin, args, env)
 }
 
 function cli(root: string, ...args: string[]) {
-  return call(root, 'npx', ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args])
+  return runPackedCli(root, args, env)
 }
 
 function configure(root: string, projects: string[], mapping: { dependency: string; name: string; source?: string } = { dependency, name: skill, source }) {
@@ -76,10 +72,6 @@ function install(root: string, linker: string) {
 }
 
 beforeAll(() => {
-  const pack = call(repository, 'npm', ['pack', '--json', '--pack-destination', temporary])
-  expect(pack.status, pack.output).toBe(0)
-  tarball = join(temporary, JSON.parse(pack.stdout)[0].filename)
-
   const bundled = join(upstream, 'dist/skills', 'bundled-folder')
   mkdirSync(bundled, { recursive: true })
   mkdirSync(join(upstream, 'skills', skill), { recursive: true })
