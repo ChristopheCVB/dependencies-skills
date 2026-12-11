@@ -47,6 +47,13 @@ fail verification. Omitted optional packages are reported separately. If a
 Git dependency's version is missing from the lockfile, the CLI reads it from
 the locked commit in a temporary Git repository outside the workspace.
 
+npm supports registry packages (including aliases) and full Git pins in
+`package-lock.json` or `npm-shrinkwrap.json` with lockfile version 2 or 3.
+When both are present, npm shrinkwrap takes precedence. Run `npm ci` before
+checking or syncing. The packed CLI fixtures exercise root, hoisted workspace,
+and nested workspace installs with npm 10.9.3 and 11.21.3.
+[Package-lock format](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/)
+
 Yarn 4 supports registry dependencies and full Git pins with either Plug’n’Play
 or `node-modules`, including ZIP-backed and unplugged packages with Plug’n’Play.
 The supported Yarn 4 lockfile metadata versions are 8 through 10. Run
