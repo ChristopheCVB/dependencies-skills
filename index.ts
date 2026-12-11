@@ -291,7 +291,7 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
     adapter = createPnpmAdapter(root, path)
     break
   case 'yarn':
-    adapter = createYarn4Adapter(root, readYarn4Lock(path))
+    adapter = createYarn4Adapter(root, readYarn4Lock(path), manifest)
     break
   default:
     throw new Error(`Unsupported package manager lockfile format for ${manager}`)

@@ -9,6 +9,7 @@ import type { DirectDependency, InstalledPackage, LockedDependency, ManagerAdapt
 import { gitRepository } from './repository.js'
 
 const supportedVersions = [8, 9, 10]
+const resolutionPattern = /^(?:(?<issuer>(?:@[^/@]+\/)?[^/@]+)(?:@(?<issuerReference>[^/]+))?\/)?(?<name>(?:@[^/@]+\/)?[^/@]+)(?:@(?<request>[^/]+))?$/
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i
 
 function parseLocator(locator: string) {
@@ -83,7 +84,7 @@ function pnpInspector(root: string, verifyGitIdentity: VerifyGitIdentity): Manag
   }
 }
 
-export function createYarn4Adapter(root: string, lock: unknown): ManagerAdapter {
+export function createYarn4Adapter(root: string, lock: unknown, manifest: Record<string, unknown>): ManagerAdapter {
   if (!isRecord(lock) || !isRecord(lock.__metadata) || typeof lock.__metadata.version !== 'number' ||
       !supportedVersions.includes(lock.__metadata.version)) {
     throw new Error('Unsupported Yarn lockfile format. Expected a Yarn 4 lockfile with metadata version 8, 9, or 10.')
@@ -104,17 +105,30 @@ export function createYarn4Adapter(root: string, lock: unknown): ManagerAdapter 
     }
   }
 
+  const resolutions = Object.entries(isRecord(manifest.resolutions) ? manifest.resolutions : {}).flatMap(([key, range]) => {
+    const pattern = resolutionPattern.exec(key)?.groups
+    return pattern && typeof range === 'string' ? [{ pattern, range: normalizeRange(range) }] : []
+  })
+
   function lockedEntry(project: Project, dependency: DirectDependency) {
     const { name, specifier } = dependency
     const workspace = workspaces.get(project.relativePath)
     const locator = typeof workspace?.resolution === 'string' ? parseLocator(workspace.resolution) : undefined
     const request = isRecord(workspace?.dependencies) && Object.hasOwn(workspace.dependencies, name) ?
       workspace.dependencies[name] : undefined
-    const entry = typeof request === 'string' ? descriptors.get(`${name}@${request}`) : undefined
-    if (!entry || !locator || (typeof project.manifest.name === 'string' && locator.packageName !== project.name) ||
-        (request !== specifier && request !== normalizeRange(specifier))) {
-      throw new Error(`No matching locked version for ${name} in ${project.name}. Regenerate yarn.lock with yarn install.`)
-    }
+    const missing = () => new Error(`No matching locked version for ${name} in ${project.name}. Regenerate yarn.lock with yarn install.`)
+    if (typeof request !== 'string' || !locator ||
+        (typeof project.manifest.name === 'string' && locator.packageName !== project.name) ||
+        (request !== specifier && request !== normalizeRange(specifier))) throw missing()
+
+    // Yarn records overrides under the substituted descriptor while keeping
+    // the original request in the workspace entry.
+    const override = resolutions.find(({ pattern }) => pattern.name === name &&
+      (!pattern.request || normalizeRange(pattern.request) === request) &&
+      (!pattern.issuer || (pattern.issuer === locator.packageName &&
+        (!pattern.issuerReference || normalizeRange(pattern.issuerReference) === locator.reference))))
+    const entry = descriptors.get(`${name}@${override?.range ?? request}`)
+    if (!entry) throw missing()
     return entry
   }
 

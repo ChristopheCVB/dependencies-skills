@@ -118,6 +118,7 @@ it.each(['node-modules', 'pnp'])('checks and syncs Yarn workspace skills with th
     workspaces: ['packages/*'],
     dependencies: { [dependency]: '^7.0.0' },
     dependenciesMeta: { 'is-number@6.0.0': { unplugged: true } },
+    resolutions: { '@example/different/is-number': '6.0.0' },
   })
   writeJson(join(same, 'package.json'), {
     name: '@example/shared',
@@ -125,7 +126,7 @@ it.each(['node-modules', 'pnp'])('checks and syncs Yarn workspace skills with th
   })
   writeJson(join(different, 'package.json'), {
     name: '@example/different',
-    optionalDependencies: { [dependency]: '6.0.0' },
+    optionalDependencies: { [dependency]: '7.0.0' },
   })
   install(root, linker)
   const managerLock = join(root, 'yarn.lock')
