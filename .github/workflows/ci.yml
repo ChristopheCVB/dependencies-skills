@@ -12,6 +12,10 @@ on:
       version:
         description: Release version expected in both manifests
         type: string
+      bootstrap-rehearsal:
+        description: Rehearse the first release with a local-only tag
+        type: boolean
+        default: false
     outputs:
       artifact-id:
         description: Immutable Actions artifact ID for the tested tarball and metadata
@@ -43,6 +47,7 @@ jobs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       filename: ${{ steps.pack.outputs.filename }}
       integrity: ${{ steps.pack.outputs.integrity }}
+      minimum-node: ${{ steps.setup.outputs.node }}
       sha: ${{ steps.pack.outputs.sha }}
       tag: ${{ steps.pack.outputs.tag }}
       version: ${{ steps.pack.outputs.version }}
@@ -50,6 +55,7 @@ jobs:
       RELEASE_SHA: ${{ inputs.sha || github.sha }}
       RELEASE_TAG: ${{ inputs.tag }}
       RELEASE_VERSION: ${{ inputs.version }}
+      RELEASE_BOOTSTRAP_REHEARSAL: ${{ inputs.bootstrap-rehearsal }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,12 +63,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
+        id: setup
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Run source tests
         env:
           DEPENDENCIES_SKILLS_TEST_SOURCE_ONLY: '1'
-        run: pnpm test test/cli.test.ts
+        run: pnpm test test/cli.test.ts test/publish-npm.test.ts
       - name: Pack and verify the npm tarball
         id: pack
         run: node scripts/release-artifact.mjs pack "$RUNNER_TEMP/release-artifact-${GITHUB_RUN_ATTEMPT}"
@@ -84,12 +91,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ['22.20.0', '22.x', '24.x', '26.x']
+        node: ['${{ needs.pack.outputs.minimum-node }}', '22.x', '24.x', '26.x']
     env:
       RELEASE_SHA: ${{ needs.pack.outputs.sha }}
       RELEASE_TAG: ${{ needs.pack.outputs.tag }}
       RELEASE_VERSION: ${{ inputs.version }}
       RELEASE_INTEGRITY: ${{ needs.pack.outputs.integrity }}
+      RELEASE_BOOTSTRAP_REHEARSAL: ${{ inputs.bootstrap-rehearsal }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,9 +107,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.node }}
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.4'
       - uses: actions/download-artifact@v8
         id: download
         with:

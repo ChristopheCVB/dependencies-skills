@@ -1,16 +1,30 @@
 name: Install project dependencies
-description: Set up pnpm and Node and install the locked project dependencies
+description: Set up the project tools with mise and install the locked project dependencies
 inputs:
   node:
-    description: Node version for project tooling or packed CLI tests
-    default: '26.14.0'
+    description: Optional Node version (MAJOR.x or MAJOR.MINOR.PATCH) for packed CLI tests
+outputs:
+  node:
+    description: Installed Node version
+    value: ${{ steps.mise.outputs.node }}
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v6
+    - name: Select matrix Node version
+      if: inputs.node != ''
+      shell: bash
+      env:
+        NODE_VERSION: ${{ inputs.node }}
+      run: |
+        if [[ ! "$NODE_VERSION" =~ ^[0-9]+\.(x|[0-9]+\.[0-9]+)$ ]]; then
+          echo 'Expected a Node version in MAJOR.x or MAJOR.MINOR.PATCH form.' >&2
+          exit 1
+        fi
+        printf 'MISE_NODE_VERSION=%s\n' "${NODE_VERSION%.x}" >> "$GITHUB_ENV"
+    - name: Set up Node, pnpm, and Bun
+      id: mise
+      uses: jdx/mise-action@v5.5.0
       with:
-        node-version: ${{ inputs.node }}
-        package-manager-cache: false
-    - uses: pnpm/action-setup@v6
+        cache_key_prefix: mise-v1-node-${{ inputs.node || 'default' }}-${{ hashFiles('package.json') }}
     - run: pnpm install --frozen-lockfile
       shell: bash

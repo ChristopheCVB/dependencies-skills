@@ -94,9 +94,10 @@ Vercel's `npx skills sync` to install the bundled skill.
 
 ## Development
 
-Run `mise install` to install the Node and pnpm versions declared in
-`package.json`. The packed Bun fixtures use a Bun executable on `PATH`. Set
-`DEPENDENCIES_SKILLS_TEST_BUN` to test with a specific Bun executable.
+Run `mise install` to install the minimum Node version and pnpm pin from
+`package.json`, along with the Bun version in `mise.toml`. CI uses the same
+configuration and selects a Node version for each packed CLI matrix job.
+Set `DEPENDENCIES_SKILLS_TEST_BUN` to test with a specific Bun executable.
 
 ```sh
 pnpm install --frozen-lockfile
