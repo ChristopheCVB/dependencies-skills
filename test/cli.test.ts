@@ -175,6 +175,21 @@ it('runs help, version, check, sync, and recheck from the packed CLI via npx', (
   expect(readFileSync(sharedLock, 'utf8')).toBe(afterSync)
   expect(readFileSync(managerLock, 'utf8')).toBe(lockContents)
 
+  const invalidConfig = 'invalid-config.json'
+  writeJson(join(root, invalidConfig), {
+    projects: ['.'],
+    mappings: [
+      { dependency: 'is-number', name: 'ui-guide', source: 'not a Git repository' },
+      { dependency: 'is-number', name: 'other-guide', source, gitTag: 'release' },
+    ],
+  })
+  const invalid = npx('check', '--config', invalidConfig)
+  expect(invalid.status, invalid.output).toBe(2)
+  expect(invalid.output).toContain('mappings[0].source')
+  expect(invalid.output).toContain('Git URL or GitHub owner/repo')
+  expect(invalid.output).toContain('mappings[1].gitTag')
+  expect(invalid.output).toContain('pattern containing {version}')
+
   const packagePath = join(root, 'node_modules/is-number')
   expect(lstatSync(packagePath).isSymbolicLink()).toBe(true)
   const linkedSkill = join(temporary, 'linked skill')
