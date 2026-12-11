@@ -37,7 +37,6 @@ tests/
   e2e/                Packed CLI tests
   fixtures/           Shared helpers and tarball setup
 vitest.config.mts     Vitest project definitions
-scripts/              Artifact verification and npm smoke testing
 docs/agents/          Issue tracker, triage, and domain documentation conventions
 ```
 

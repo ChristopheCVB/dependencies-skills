@@ -33,13 +33,9 @@ jobs:
         id: download
         with:
           artifact-ids: ${{ needs.ci.outputs.artifact-id }}
+          digest-mismatch: error
       - name: Publish the tested tarball
         env:
           ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
           FILENAME: ${{ needs.ci.outputs.filename }}
-          INTEGRITY: ${{ needs.ci.outputs.integrity }}
-        run: |
-          tarball="$ARTIFACT_DIRECTORY/$FILENAME"
-          digest=$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)
-          test "sha512-$digest" = "$INTEGRITY"
-          npm publish "$tarball" --access public --ignore-scripts
+        run: npm publish "$ARTIFACT_DIRECTORY/$FILENAME" --access public --ignore-scripts

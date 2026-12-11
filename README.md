@@ -104,26 +104,25 @@ pnpm install --frozen-lockfile
 pnpm lint
 pnpm typecheck
 pnpm test
-npm pack
+pnpm pack
 ```
 
 Run `pnpm test:source` for the local CLI tests or
 `pnpm test:e2e` for the packed CLI tests.
 
-`npm pack` compiles the TypeScript CLI and packages the compiled executable,
+`pnpm pack` compiles the TypeScript CLI and packages the compiled executable,
 runtime files, documentation, and MIT license.
 
 ### Tested release artifact
 
 [Reusable CI](.github/workflows/ci.yml) runs a frozen install, lint, type
-checking, and source tests before packing. It verifies the package name,
-manifest version, and checkout commit. For a tagged release, CI also verifies
-that the tag matches the package version and points to the exact commit.
+checking, and source tests before running `pnpm pack`. For a tagged release,
+CI verifies that the tag matches the package version and points to the workflow
+commit.
 
-One Actions artifact contains the tarball and `artifact.json` with its filename,
-package name, version, tag, commit, and SHA-512 SRI. Each matrix job downloads
-the exact artifact ID and checks the digest before running the packed CLI via
-`npx` in temporary consumer workspaces. The matrix covers Node 22.20.0 and
+Each matrix job downloads the tarball by artifact ID and uses GitHub's
+artifact digest verification before running the packed CLI via `npx` in
+temporary consumer workspaces. The matrix covers Node 22.20.0 and
 current Node 22, 24, and 26 releases on Linux, macOS, and native Windows.
 Consumer fixtures use pnpm 10.34.9, npm 10.9.3, Yarn Classic 1.22.22,
 Yarn 4.19.0 with both linkers, and Bun 1.4.4.

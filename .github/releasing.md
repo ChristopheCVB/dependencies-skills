@@ -12,8 +12,8 @@ Actions, or run `gh workflow run release.yml --ref vX.Y.Z`.
 
 The release workflow verifies that the tag matches the package version and
 commit, then runs the packed CLI matrix. For releases after `v1.0.0`, the
-publish job downloads the tarball from that run by artifact ID, checks its
-SHA-512 digest, and uploads it to npm using trusted publishing.
+publish job downloads the tarball from that run by artifact ID with GitHub
+artifact digest verification, then uploads it to npm using trusted publishing.
 
 ## First release
 
@@ -30,6 +30,3 @@ SHA-512 digest, and uploads it to npm using trusted publishing.
    owner `ChristopheCVB`, repository `dependencies-skills`, and workflow
    filename `release.yml`. Leave the environment field empty and allow direct
    publishing. [npm trusted publishing setup](https://docs.npmjs.com/trusted-publishers/)
-
-To check the registry after publishing, run
-`node scripts/smoke-npm.mjs <version>`.

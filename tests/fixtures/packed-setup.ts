@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import spawn from 'cross-spawn'
@@ -23,13 +23,14 @@ export default function setup(project: TestProject) {
   const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills packed test '))
   const cleanup = () => rmSync(temporary, { recursive: true, force: true })
   try {
-    const { error, status, stdout, stderr } = spawn.sync('npm', [
-      'pack', '--json', '--pack-destination', temporary,
+    const { error, status, stdout, stderr } = spawn.sync('pnpm', [
+      'pack', '--pack-destination', temporary,
     ], { cwd: project.config.root, encoding: 'utf8' })
     if (error) throw error
     if (status !== 0) throw new Error(stdout + stderr)
-    const [{ filename }] = JSON.parse(stdout)
-    project.provide('tarball', join(temporary, filename))
+    const tarballs = readdirSync(temporary).filter((file) => file.endsWith('.tgz'))
+    if (tarballs.length !== 1) throw new Error(`Expected one tarball from pnpm pack, received ${tarballs.length}`)
+    project.provide('tarball', join(temporary, tarballs[0]))
   }
   catch (error) {
     cleanup()
