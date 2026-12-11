@@ -1,11 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getSupportedAgents, type AgentInfo } from 'skills'
+import { gitRepository, type GitRepository } from './repository.js'
 
 export interface Mapping {
   dependency: string
   name: string
-  source: string
+  source?: GitRepository
   gitTag?: string
 }
 
@@ -52,16 +53,17 @@ export function readConfig(path: string): Config {
     const { dependency, name, source, gitTag } = mapping
     if (typeof dependency !== 'string' || !/^(?:@[\w-][\w.-]*\/)?[\w][\w.-]*$/.test(dependency) ||
         typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,254}$/.test(name) ||
-        name.endsWith('.') || /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|$)/.test(name) ||
-        typeof source !== 'string' || !/^[\w-]+\/[\w-][\w.-]*$/.test(source)) {
-      throw new Error('Each skill mapping requires a direct dependency, a skill name, and a GitHub owner/repo')
+        name.endsWith('.') || /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|$)/.test(name)) {
+      throw new Error('Each skill mapping requires a direct dependency and a valid skill name')
     }
+    const repository = typeof source === 'string' ? gitRepository(source) : undefined
+    if (source !== undefined && !repository) throw new Error(`${name}: expected a Git URL or GitHub owner/repo in source`)
     if (gitTag !== undefined && (typeof gitTag !== 'string' || !gitTag.includes('{version}'))) {
       throw new Error(`${name}: gitTag must be a pattern containing {version}`)
     }
     if (names.has(name)) throw new Error(`Duplicate skill mapping for ${name}`)
     names.add(name)
-    return { dependency, name, source, gitTag }
+    return { dependency, name, source: repository, gitTag }
   })
   return { projects: config.projects, mappings, agent }
 }

@@ -13,18 +13,31 @@ const cli = join(repository, 'dist/index.js')
 const node = process.execPath
 const configName = 'dependencies-skills.json'
 const source = 'example/ui'
+const genericSource = 'https://git.example.test:8443/Team/Example'
+const gitUpstream = join(temporary, 'Git upstream')
+const githubUpstream = join(temporary, 'GitHub upstream')
 const skillDocument = '---\nname: ui-guide\ndescription: Example UI guide\n---\n\nRead me.\n'
 const env = {
   ...process.env,
-  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_COUNT: '4',
   GIT_CONFIG_KEY_0: `url.${pathToFileURL(upstream).href}.insteadOf`,
   GIT_CONFIG_VALUE_0: `https://github.com/${source}.git`,
+  GIT_CONFIG_KEY_1: `url.${pathToFileURL(gitUpstream).href}.insteadOf`,
+  GIT_CONFIG_VALUE_1: genericSource,
+  GIT_CONFIG_KEY_2: `url.${pathToFileURL(githubUpstream).href}.insteadOf`,
+  GIT_CONFIG_VALUE_2: 'https://github.com/example/git-kit.git',
+  GIT_CONFIG_KEY_3: `url.${pathToFileURL(githubUpstream).href}.insteadOf`,
+  GIT_CONFIG_VALUE_3: 'ssh://git@github.com/EXAMPLE/GIT-KIT.git',
   npm_config_cache: join(temporary, 'npm-cache'),
 }
 let commit: string
 
+function gitIn(cwd: string, ...args: string[]) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+}
+
 function git(...args: string[]) {
-  return execFileSync('git', args, { cwd: upstream, encoding: 'utf8' }).trim()
+  return gitIn(upstream, ...args)
 }
 
 function writeJson(file: string, value: unknown) {
@@ -368,3 +381,186 @@ packages:
   const result = command(root, ['check'])
   expect(result.status, result.output).toBe(1)
 })
+
+it('vendors the exact generic Git commit through the packed CLI after the dependency tag moves', () => {
+  const skill = join(gitUpstream, 'skills/ui-guide/SKILL.md')
+  mkdirSync(join(skill, '..'), { recursive: true })
+  gitIn(gitUpstream, 'init', '-q')
+  writeJson(join(gitUpstream, 'package.json'), { name: 'example-kit', version: '1.0.0', files: [] })
+  writeFileSync(skill, skillDocument)
+  gitIn(gitUpstream, 'add', '.')
+  const commitArgs = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm']
+  gitIn(gitUpstream, ...commitArgs, 'Add first skill')
+  const pinned = gitIn(gitUpstream, 'rev-parse', 'HEAD')
+  gitIn(gitUpstream, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'tag.gpgsign=false',
+    'tag', '-a', 'release/1.0.0', '-m', 'Initial release')
+  gitIn(gitUpstream, 'tag', 'moving')
+
+  const root = join(temporary, 'packed Git consumer')
+  mkdirSync(root)
+  writeJson(join(root, 'package.json'), {
+    name: 'git-consumer',
+    packageManager: 'pnpm@10.34.9',
+    dependencies: { 'kit-alias': `git+${genericSource}#moving` },
+  })
+  const installArgs = ['install', '--ignore-scripts', '--store-dir', join(temporary, 'pnpm-store')]
+  const lock = call(root, 'pnpm', [...installArgs, '--lockfile-only'])
+  expect(lock.status, lock.output).toBe(0)
+  const install = call(root, 'pnpm', [...installArgs, '--frozen-lockfile'])
+  expect(install.status, install.output).toBe(0)
+
+  writeFileSync(skill, skillDocument.replace('Read me.', 'New content at the same package version.'))
+  gitIn(gitUpstream, 'add', '.')
+  gitIn(gitUpstream, ...commitArgs, 'Change skill')
+  const later = gitIn(gitUpstream, 'rev-parse', 'HEAD')
+  gitIn(gitUpstream, 'tag', '-f', 'moving')
+  gitIn(gitUpstream, 'tag', 'v1.0.0')
+
+  const pack = call(repository, 'npm', ['pack', '--json', '--pack-destination', temporary])
+  expect(pack.status, pack.output).toBe(0)
+  const [{ filename }] = JSON.parse(pack.stdout)
+  const tarball = join(temporary, filename)
+  const npx = (...args: string[]) => call(root, 'npx', ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args])
+  const config = join(root, configName)
+  const mapping = { dependency: 'kit-alias', name: 'ui-guide', source: genericSource }
+  const configure = (mapped: Record<string, unknown>, projects = ['.']) => writeJson(config, { projects, mappings: [mapped] })
+  configure(mapping)
+
+  const lockPath = join(root, 'pnpm-lock.yaml')
+  const sharedLock = join(root, 'skills-lock.json')
+  const vendored = join(root, '.agents/skills/ui-guide/SKILL.md')
+  const managerLock = readFileSync(lockPath, 'utf8')
+  const drift = npx('check')
+  expect(drift.status, drift.output).toBe(1)
+  expect(drift.output).toContain(pinned)
+  expect(existsSync(vendored)).toBe(false)
+  expect(existsSync(sharedLock)).toBe(false)
+  expect(readFileSync(lockPath, 'utf8')).toBe(managerLock)
+
+  const sync = npx('sync')
+  expect(sync.status, sync.output).toBe(0)
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(skillDocument)
+  const originalLock = readFileSync(sharedLock, 'utf8')
+  expect(JSON.parse(originalLock).skills['ui-guide']).toMatchObject({
+    source: genericSource, ref: pinned, commit: pinned, computedHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+  })
+  const recheck = npx('check')
+  expect(recheck.status, recheck.output).toBe(0)
+
+  configure({ ...mapping, gitTag: 'release/{version}' })
+  const tagged = npx('sync')
+  expect(tagged.status, tagged.output).toBe(0)
+  const taggedLock = readFileSync(sharedLock, 'utf8')
+  expect(JSON.parse(taggedLock).skills['ui-guide']).toMatchObject({ ref: 'release/1.0.0', commit: pinned })
+  gitIn(gitUpstream, 'tag', '-f', 'release/1.0.0', later)
+  const mismatched = npx('check')
+  expect(mismatched.status, mismatched.output).toBe(2)
+  expect(mismatched.output).toMatch(/release\/1\.0\.0.*locked commit/)
+  expect(readFileSync(sharedLock, 'utf8')).toBe(taggedLock)
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(skillDocument)
+  expect(readFileSync(lockPath, 'utf8')).toBe(managerLock)
+
+  // A separate repository follows the package version, even when the dependency is a Git pin.
+  configure({ ...mapping, source })
+  const separate = npx('sync')
+  expect(separate.status, separate.output).toBe(0)
+  const separateLock = readFileSync(sharedLock, 'utf8')
+  expect(JSON.parse(separateLock).skills['ui-guide']).toMatchObject({ source, ref: 'v1.0.0', commit })
+
+  configure(mapping)
+  writeFileSync(lockPath, managerLock.replaceAll(pinned, later))
+  const staleInstall = npx('check')
+  expect(staleInstall.status, staleInstall.output).toBe(2)
+  expect(staleInstall.output).toMatch(/installed package.*locked Git commit.*reinstall/i)
+  expect(readFileSync(sharedLock, 'utf8')).toBe(separateLock)
+
+  const currentLock = readFileSync(lockPath, 'utf8')
+  writeFileSync(lockPath, currentLock.replaceAll(later, later.slice(0, 7)))
+  const shortened = npx('sync')
+  expect(shortened.status, shortened.output).toBe(2)
+  expect(shortened.output).toMatch(/unverifiable Git resolution.*full Git commit pin/i)
+  expect(readFileSync(sharedLock, 'utf8')).toBe(separateLock)
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(skillDocument)
+}, 120_000)
+
+it('uses the pinned manifest behind a GitHub archive and rejects competing workspace pins', () => {
+  const skill = join(githubUpstream, 'skills/ui-guide/SKILL.md')
+  mkdirSync(join(skill, '..'), { recursive: true })
+  gitIn(githubUpstream, 'init', '-q')
+  const commitArgs = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm']
+  const packagePath = join(githubUpstream, 'package.json')
+  writeJson(packagePath, { name: 'example-kit', version: '1.0.0' })
+  writeFileSync(skill, skillDocument)
+  gitIn(githubUpstream, 'add', '.')
+  gitIn(githubUpstream, ...commitArgs, 'Add first skill')
+  const pinned = gitIn(githubUpstream, 'rev-parse', 'HEAD')
+  writeFileSync(skill, skillDocument.replace('Read me.', 'A different artifact.'))
+  gitIn(githubUpstream, 'add', '.')
+  gitIn(githubUpstream, ...commitArgs, 'Change skill')
+  const later = gitIn(githubUpstream, 'rev-parse', 'HEAD')
+  writeJson(packagePath, { name: 'example-kit', version: '2.0.0' })
+  gitIn(githubUpstream, 'add', '.')
+  gitIn(githubUpstream, ...commitArgs, 'Change package version')
+  gitIn(githubUpstream, 'tag', 'moving')
+
+  const root = join(temporary, 'GitHub consumer')
+  const member = join(root, 'packages/member')
+  const request = 'github:example/git-kit#moving'
+  mkdirSync(member, { recursive: true })
+  writeJson(join(root, 'package.json'), { name: 'root-kit', optionalDependencies: { kit: request } })
+  writeJson(join(member, 'package.json'), { name: 'member-kit', dependencies: { kit: request } })
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: [packages/*]\n')
+  // An omitted optional archive install needs no package-manager state.
+  const archive = (commit: string) => `https://codeload.github.com/Example/Git-Kit/tar.gz/${commit}`
+  const key = (commit: string) => `example-kit@${archive(commit)}`
+  const lockPath = join(root, 'pnpm-lock.yaml')
+  const lock = `lockfileVersion: '9.0'
+importers:
+  .:
+    optionalDependencies:
+      kit:
+        specifier: '${request}'
+        version: '${key(pinned)}'
+  packages/member:
+    dependencies:
+      kit:
+        specifier: '${request}'
+        version: '${key(later)}'
+packages:
+  '${key(pinned)}':
+    resolution: {gitHosted: true, tarball: '${archive(pinned)}'}
+  '${key(later)}':
+    resolution: {gitHosted: true, tarball: '${archive(later)}'}
+`
+  writeFileSync(lockPath, lock)
+
+  const config = join(root, configName)
+  const mapping = { dependency: 'kit', name: 'ui-guide' }
+  writeJson(config, { projects: ['.'], mappings: [mapping] })
+  const drift = command(root, ['check'])
+  expect(drift.status, drift.output).toBe(1)
+  expect(drift.output).toContain('Optional dependency kit@1.0.0 is omitted')
+  expect(existsSync(join(root, 'node_modules'))).toBe(false)
+  expect(existsSync(join(root, 'skills-lock.json'))).toBe(false)
+  expect(readFileSync(lockPath, 'utf8')).toBe(lock)
+
+  writeJson(config, { projects: ['.'], mappings: [{ ...mapping, source: 'git+ssh://git@github.com/EXAMPLE/GIT-KIT.git' }] })
+  const sync = command(root, ['sync'])
+  expect(sync.status, sync.output).toBe(0)
+  const lockContents = readFileSync(join(root, 'skills-lock.json'), 'utf8')
+  expect(JSON.parse(lockContents).skills['ui-guide']).toMatchObject({ source: 'example/git-kit', ref: pinned, commit: pinned })
+  expect(readFileSync(join(root, '.agents/skills/ui-guide/SKILL.md'), 'utf8').replaceAll('\r\n', '\n')).toBe(skillDocument)
+
+  writeJson(config, { projects: ['.'], mappings: [{ ...mapping, source: 'EXAMPLE/GIT-KIT' }] })
+  const recheck = command(root, ['check'])
+  expect(recheck.status, recheck.output).toBe(0)
+
+  writeJson(config, { projects: ['.', 'member-kit', 'packages/member'], mappings: [mapping] })
+  const conflict = command(root, ['check'])
+  expect(conflict.status, conflict.output).toBe(2)
+  expect(conflict.output).toContain('Conflicting Git resolutions of kit')
+  expect(conflict.output).toContain(`root-kit at example/git-kit#${pinned}, member-kit at example/git-kit#${later}`)
+  expect(readFileSync(join(root, 'skills-lock.json'), 'utf8')).toBe(lockContents)
+  expect(readFileSync(lockPath, 'utf8')).toBe(lock)
+  expect(existsSync(join(root, 'node_modules'))).toBe(false)
+}, 30_000)

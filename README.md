@@ -1,8 +1,8 @@
 # Dependency skills
 
-Vendor a skill at the Git tag matching the version of a direct dependency in
-your project's lockfile. Run the CLI from the project root on Node 22.20.0 or
-later with Git available and your dependencies installed.
+Vendor a skill at the version or Git commit selected for a direct dependency
+in your project's lockfile. Run the CLI from the project root on Node 22.20.0
+or later with Git available and your dependencies installed.
 
 ```sh
 npx dependencies-skills --help
@@ -25,20 +25,27 @@ path.
 
 - `projects` contains exact workspace names or root-relative paths. Use `.`
   for the root package. Selected projects that declare the mapped dependency
-  must agree on its locked version.
-- Each entry in `mappings` provides the direct `dependency`, skill `name`,
-  and GitHub `source` in `owner/repo` form. An optional `gitTag` pattern must
-  contain `{version}`. By default the CLI tries `v{version}` and then
-  `{version}`.
+  must agree on its locked version and any Git repository and commit.
+- Each entry in `mappings` provides the direct `dependency` and skill `name`.
+  Specify `source` as a GitHub `owner/repo` or a Git URL. Omit `source` to use
+  a Git dependency's locked repository.
+- A skill in the dependency's locked Git repository uses the exact locked
+  commit. If provided, `gitTag` must resolve to that commit, including for
+  annotated tags. Skills mapped from registry dependencies or separate
+  repositories use a version tag, trying `v{version}` and then `{version}`
+  unless `gitTag` supplies a pattern. Each pattern must contain `{version}`.
 - `agent` selects the Skills CLI target during staging and defaults to
   `universal`. The final vendored files go under `.agents/skills/`.
 
 Select the package manager with `--package-manager`, the root
 `packageManager` declaration, or a single recognized lockfile, in that order.
-This version supports pnpm registry resolutions with lockfile version 9.0,
-including root packages and workspaces, tested with pnpm 10.34.9. Install first
+This version supports pnpm registry resolutions and full Git pins with lockfile
+version 9.0, including root packages and workspaces, tested with pnpm 10.34.9.
+GitHub codeload archive locks and generic Git locks are supported. Install first
 with `pnpm install --frozen-lockfile`. Missing or mismatched required packages
-fail verification. Omitted optional packages are reported separately.
+fail verification. Omitted optional packages are reported separately. If a
+Git dependency's version is missing from the lockfile, the CLI reads it from
+the locked commit in a temporary Git repository outside the workspace.
 
 If the matching installed package exposes the mapped skill at `SKILL.md`,
 `skills/*/SKILL.md`, or `dist/skills/*/SKILL.md`, remove that mapping and use

@@ -1,6 +1,7 @@
 import { join, posix } from 'node:path'
 import { globSync } from 'tinyglobby'
 import { isRecord, readJsonObject, stringArray } from './config.js'
+import type { LockedGit } from './git.js'
 
 export interface Project {
   name: string
@@ -20,14 +21,14 @@ export interface DirectDependency {
 export interface LockedDependency {
   version: string
   packageName?: string
-  repository?: string
-  commit?: string
+  git?: LockedGit
 }
 
 export interface ManagerAdapter {
   workspacePatterns?: string[]
   resolve(project: Project, dependency: DirectDependency): LockedDependency | Promise<LockedDependency>
   locateInstalled?(project: Project, dependency: DirectDependency): string | undefined
+  verifyInstalled?(project: Project, dependency: DirectDependency, locked: LockedDependency, installedPath: string): void
 }
 
 export function dependencyDeclaration(project: Project, name: string): DirectDependency | undefined {
