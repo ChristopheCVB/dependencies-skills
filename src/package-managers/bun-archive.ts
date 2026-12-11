@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream, mkdtempSync, rmSync } from 'node:fs'
+import { createWriteStream, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { Parser } from 'tar'
+import { list } from 'tar'
 import { isRecord } from '../config.js'
 import { fullCommit, type GitRepository } from '../sources/repository.js'
 
@@ -42,36 +42,30 @@ async function readArchiveManifest(archive: string, marker: string) {
   let commit: string | undefined
   const manifestPath = `${marker}/package.json`
   // Read one manifest in memory without extracting archive entries.
-  const parser = new Parser({
+  await list({
+    file: archive,
     strict: true,
-    onReadEntry(entry) {
+    async onEntry(entry) {
       const path = entry.path.replace(/\/$/, '')
       const parts = path.split('/')
       if (parts[0] !== marker || parts.some((part) => !part || part === '.' || part === '..' || /[\\\0]/.test(part)) ||
           (path === marker && entry.type !== 'Directory')) {
         throw new Error('Unsafe or unexpected archive path')
       }
-      if (path === manifestPath) {
-        if (packageName !== undefined || entry.type !== 'File' || entry.size > manifestLimit) {
-          throw new Error('Invalid root package manifest entry')
-        }
-        commit = entry.globalExtended?.comment?.toLowerCase()
-        const contents: Buffer[] = []
-        entry.on('data', (chunk: Buffer) => contents.push(chunk))
-        entry.on('end', () => {
-          const manifest: unknown = JSON.parse(Buffer.concat(contents).toString('utf8'))
-          if (!isRecord(manifest) || typeof manifest.name !== 'string' || typeof manifest.version !== 'string') {
-            throw new Error('Invalid package manifest')
-          }
-          packageName = manifest.name
-          version = manifest.version
-        })
+      if (path !== manifestPath) return
+      if (packageName !== undefined || entry.type !== 'File' || entry.size > manifestLimit) {
+        throw new Error('Invalid root package manifest entry')
       }
-      entry.resume()
+      commit = entry.globalExtended?.comment?.toLowerCase()
+      const contents = Buffer.from(await entry.bytes()).toString('utf8')
+      const manifest: unknown = JSON.parse(contents)
+      if (!isRecord(manifest) || typeof manifest.name !== 'string' || typeof manifest.version !== 'string') {
+        throw new Error('Invalid package manifest')
+      }
+      packageName = manifest.name
+      version = manifest.version
     },
   })
-  for await (const chunk of createReadStream(archive)) parser.write(chunk)
-  parser.end()
   if (!packageName || !version) throw new Error('Missing root package manifest')
   return { commit, packageName, version }
 }

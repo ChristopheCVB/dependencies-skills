@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { list } from 'tar'
+import { listSync } from 'tar'
 import { afterAll, beforeAll, expect, inject, it } from 'vitest'
 import { configName, createCliFixture, genericSource, gitIn, repository, skillDocument, source, writeJson } from '../fixtures/cli.js'
 import { fixtureTimeout } from '../fixtures/fixture-timeout.js'
@@ -20,19 +20,15 @@ function call(cwd: string, bin: string, args: string[]) {
 
 it('runs help, version, check, sync, and recheck from the packed CLI via npx', () => {
   const tarball = inject('tarball')
-  const archive = new Map<string, Buffer[]>()
-  list({
+  const archive = new Map<string, string>()
+  listSync({
     file: tarball,
-    sync: true,
     strict: true,
-    onReadEntry(entry) {
+    onEntry(entry) {
       expect(entry.type).toBe('File')
       expect(archive.has(entry.path)).toBe(false)
-      const chunks: Buffer[] = []
-      archive.set(entry.path, chunks)
-      if (['package/package.json', 'package/dist/cli.js', 'package/LICENSE'].includes(entry.path)) {
-        entry.on('data', (chunk) => chunks.push(chunk))
-      }
+      const readContents = ['package/package.json', 'package/dist/cli.js', 'package/LICENSE'].includes(entry.path)
+      archive.set(entry.path, readContents ? Buffer.from(entry.bytes()).toString('utf8') : '')
     },
   })
   expect([...archive.keys()]).toEqual(expect.arrayContaining([
@@ -42,7 +38,7 @@ it('runs help, version, check, sync, and recheck from the packed CLI via npx', (
     'package/package.json', 'package/README.md', 'package/LICENSE',
   ]))
   expect([...archive.keys()].every((path) => /^package\/(dist\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.js|package\.json|README\.md|LICENSE|NOTICE(?:\.md)?)$/.test(path))).toBe(true)
-  const contents = (path: string) => Buffer.concat(archive.get(path) ?? []).toString('utf8')
+  const contents = (path: string) => archive.get(path) ?? ''
   expect(contents('package/dist/cli.js')).toMatch(/^#!\/usr\/bin\/env node\r?\n/)
   expect(contents('package/LICENSE')).toMatch(/^MIT License/)
   const manifest = JSON.parse(contents('package/package.json'))
