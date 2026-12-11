@@ -46,6 +46,9 @@ Vercel's `npx skills sync` to install the bundled skill.
 
 ## Development
 
+Run `mise install` to install the Node and pnpm versions declared in
+`package.json`.
+
 ```sh
 pnpm install --frozen-lockfile
 pnpm lint
