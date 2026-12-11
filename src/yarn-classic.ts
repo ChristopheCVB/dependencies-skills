@@ -2,22 +2,16 @@ import { existsSync, lstatSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import lockfile from '@yarnpkg/lockfile'
 import { isRecord, readJsonObject } from './config.js'
-import { lockedGit, readLockedGitManifest } from './git.js'
+import { gitPinFromResolution, readLockedGitManifest } from './git.js'
 import { githubArchive, gitRepository } from './repository.js'
-import type { ManagerAdapter } from './project.js'
+import { exactPackageVersion, type ManagerAdapter } from './project.js'
 
 const registryAlias = /^npm:((?:@[\w.-]+\/)?[\w][\w.-]*)(?:@|$)/
-const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i
 
 function isGitRequest(request: string) {
   const [locator] = request.split('#', 1)
   return /^(?:git[:+@]|ssh:|github:)/i.test(locator) ||
     /^https?:.*\.git$/i.test(locator) || gitRepository(locator)?.github === true
-}
-
-function gitPin(resolved: string) {
-  const [locator, commit, extra] = resolved.split('#')
-  return githubArchive(resolved) ?? (commit && extra === undefined ? lockedGit(locator, commit) : undefined)
 }
 
 export function createYarnClassicAdapter(root: string, content: string): ManagerAdapter {
@@ -47,17 +41,20 @@ export function createYarnClassicAdapter(root: string, content: string): Manager
       const lockedAsGit = typeof resolved === 'string' && (isGitRequest(resolved) || githubArchive(resolved))
       if (isGitRequest(specifier) || lockedAsGit) {
         const requestedRepository = gitRepository(specifier.split('#', 1)[0])
-        const pin = typeof resolved === 'string' ? gitPin(resolved) : undefined
+        const pin = typeof resolved === 'string' ? gitPinFromResolution(resolved) : undefined
         const repository = pin && requestedRepository?.identity === pin.repository.identity ? requestedRepository : undefined
         if (!pin || (!lockedAsGit && !repository)) {
           throw new Error(`Unverifiable Git resolution for ${name} in ${project.name}. Regenerate yarn.lock with a full Git commit pin.`)
         }
         const git = repository ? { ...pin, repository } : pin
-        if (typeof version === 'string' && versionPattern.test(version)) return { version, packageName, git }
+        if (typeof version === 'string' && exactPackageVersion.test(version)) return { version, packageName, git }
         return { ...readLockedGitManifest(git), git }
       }
 
-      if (typeof version !== 'string' || !versionPattern.test(version) ||
+      if (/^https?:\/\//i.test(specifier)) {
+        throw new Error(`Unsupported direct HTTP tarball for ${name} in ${project.name} (Yarn Classic)`)
+      }
+      if (typeof version !== 'string' || !exactPackageVersion.test(version) ||
           typeof resolved !== 'string' || !/^https?:\/\//i.test(resolved)) {
         throw new Error(`${name} in ${project.name} has an unsupported Yarn Classic resolution`)
       }
@@ -86,7 +83,7 @@ export function createYarnClassicAdapter(root: string, content: string): Manager
       const descriptor = `${name}@${specifier}`
       const resolved = isRecord(installedEntries) && Object.hasOwn(installedEntries, descriptor) ?
         installedEntries[descriptor] : undefined
-      const installed = typeof resolved === 'string' ? gitPin(resolved) : undefined
+      const installed = typeof resolved === 'string' ? gitPinFromResolution(resolved) : undefined
       if (installed?.repository.identity !== git.repository.identity || installed.commit !== git.commit) {
         throw new Error(`Installed package for ${name} in ${project.name} does not match locked Git commit ${git.commit}. Reinstall dependencies from the lockfile.`)
       }

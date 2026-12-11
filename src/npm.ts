@@ -1,22 +1,16 @@
 import { existsSync, lstatSync } from 'node:fs'
 import { join, posix, relative, sep } from 'node:path'
 import { isRecord, readJsonObject } from './config.js'
-import { lockedGit, readLockedGitManifest } from './git.js'
-import type { ManagerAdapter, Project } from './project.js'
+import { gitPinFromResolution, readLockedGitManifest } from './git.js'
+import { exactPackageVersion, type ManagerAdapter, type Project } from './project.js'
 import { githubArchive, gitRepository } from './repository.js'
 
 const registryAlias = /^npm:((?:@[\w.-]+\/)?[\w][\w.-]*)@/
-const installedVersion = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i
 
 function isGitSpecifier(specifier: string) {
   return /^(?:git[+:]|ssh:|github:|git@)/i.test(specifier) ||
     /^https?:\/\/[^#]+\.git(?:#|$)/i.test(specifier) ||
     /^[\w-]+\/[\w.-]+(?:#.*)?$/.test(specifier)
-}
-
-function gitPin(resolved: string) {
-  const [locator, commit, extra] = resolved.split('#')
-  return githubArchive(resolved) ?? (commit && extra === undefined ? lockedGit(locator, commit) : undefined)
 }
 
 function* installLocations(project: Project, dependency: string) {
@@ -56,7 +50,7 @@ export function createNpmAdapter(root: string, lockPath: string): ManagerAdapter
       const packageName = typeof entry.name === 'string' ? entry.name : registryAlias.exec(specifier)?.[1] ?? name
       if (!link && (isGitSpecifier(specifier) ||
           (typeof resolved === 'string' && (isGitSpecifier(resolved) || githubArchive(resolved))))) {
-        const pin = typeof resolved === 'string' ? gitPin(resolved) : undefined
+        const pin = typeof resolved === 'string' ? gitPinFromResolution(resolved) : undefined
         if (!pin) {
           throw new Error(`Unverifiable Git resolution for ${name} in ${project.name}. Regenerate the npm lockfile with a full Git commit pin.`)
         }
@@ -64,7 +58,7 @@ export function createNpmAdapter(root: string, lockPath: string): ManagerAdapter
         // when it describes the same repository as the locked URL.
         const requestedRepository = gitRepository(specifier.split('#', 1)[0])
         const git = requestedRepository?.identity === pin.repository.identity ? { ...pin, repository: requestedRepository } : pin
-        if (typeof version === 'string' && installedVersion.test(version)) return { version, packageName, git }
+        if (typeof version === 'string' && exactPackageVersion.test(version)) return { version, packageName, git }
 
         const key = `${git.repository.identity}#${git.commit}`
         const manifest = gitManifests.get(key) ?? readLockedGitManifest(git)
@@ -72,7 +66,10 @@ export function createNpmAdapter(root: string, lockPath: string): ManagerAdapter
         return { ...manifest, git }
       }
 
-      if (link || typeof version !== 'string' || !installedVersion.test(version) ||
+      if (/^https?:\/\//i.test(specifier)) {
+        throw new Error(`Unsupported direct HTTP tarball for ${name} in ${project.name} (npm)`)
+      }
+      if (link || typeof version !== 'string' || !exactPackageVersion.test(version) ||
           (resolved !== undefined && (typeof resolved !== 'string' || !/^https?:\/\//i.test(resolved)))) {
         throw new Error(`${name} in ${project.name} has an unsupported npm resolution`)
       }
@@ -102,7 +99,7 @@ export function createNpmAdapter(root: string, lockPath: string): ManagerAdapter
       installedPackages ??= readJsonObject(installedLockPath).packages
       const installed = isRecord(installedPackages) ? installedPackages[location] : undefined
       if (!isRecord(installed)) return
-      const pin = typeof installed.resolved === 'string' ? gitPin(installed.resolved) : undefined
+      const pin = typeof installed.resolved === 'string' ? gitPinFromResolution(installed.resolved) : undefined
       if (pin?.repository.identity !== git.repository.identity || pin.commit !== git.commit) {
         throw new Error(`Installed package for ${name} in ${project.name} does not match locked Git commit ${git.commit}. Reinstall dependencies from the lockfile.`)
       }

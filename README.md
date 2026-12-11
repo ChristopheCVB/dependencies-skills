@@ -25,7 +25,8 @@ path.
 
 - `projects` contains exact workspace names or root-relative paths. Use `.`
   for the root package. Selected projects that declare the mapped dependency
-  must agree on its locked version and any Git repository and commit.
+  must agree on its locked version. If `source` is omitted or matches one of
+  the locked Git repositories, they must also agree on the repository and commit.
 - Each entry in `mappings` provides the direct `dependency` and skill `name`.
   Specify `source` as a GitHub `owner/repo` or a Git URL. Omit `source` to use
   a Git dependency's locked repository.
@@ -35,7 +36,9 @@ path.
   repositories use a version tag, trying `v{version}` and then `{version}`
   unless `gitTag` supplies a pattern. Each pattern must contain `{version}`.
 - `agent` selects the Skills CLI target during staging and defaults to
-  `universal`. The final vendored files go under `.agents/skills/`.
+  `universal`. The final vendored files use the canonical Skills content under
+  `.agents/skills/`.
+- The config and each mapping accept only the keys listed above.
 
 Select the package manager with `--package-manager`, the root
 `packageManager` declaration, or a single recognized lockfile, in that order.
@@ -61,6 +64,9 @@ packages linked into `node_modules`. Run `yarn install --frozen-lockfile`
 before checking or syncing. When Classic install state is available, the CLI
 compares the recorded Git source and commit with the lockfile. The packed CLI
 fixtures use Yarn 1.22.22.
+
+npm and Yarn Classic reject direct HTTP tarball URLs that lack a recognized
+full Git pin.
 
 Yarn 4 supports registry dependencies and full Git pins with either Plug’n’Play
 or `node-modules`, including ZIP-backed and unplugged packages with Plug’n’Play.
