@@ -1,0 +1,7 @@
+[tools]
+# Use the minimum supported Node version for development and CI by default.
+node = "{% set manifest = read_json(path='package.json') %}{{ manifest.engines.node | replace(from='>=', to='') }}"
+bun = "1.4.4"
+
+[settings]
+idiomatic_version_file_enable_tools = ["pnpm"]
