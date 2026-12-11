@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import spawn from 'cross-spawn'
+import { spawnSync } from 'cross-spawn'
 import type { TestProject } from 'vitest/node'
 
 declare module 'vitest' {
@@ -23,7 +23,7 @@ export default function setup(project: TestProject) {
   const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills packed test '))
   const cleanup = () => rmSync(temporary, { recursive: true, force: true })
   try {
-    const { error, status, stdout, stderr } = spawn.sync('pnpm', [
+    const { error, status, stdout, stderr } = spawnSync('pnpm', [
       'pack', '--pack-destination', temporary,
     ], { cwd: project.config.root, encoding: 'utf8' })
     if (error) throw error
