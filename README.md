@@ -1,7 +1,58 @@
 # Dependency skills
 
-Keep vendored agent skills aligned with packages in a pnpm lockfile.
+Vendor a skill at the Git tag matching the version of a direct dependency in
+your project's lockfile. Run the CLI from the project root on Node 22.20.0 or
+later with Git available and your dependencies installed.
 
-- [CLI usage and development](scripts/dependencies-skills/README.md)
-- [Example configuration](examples/dependencies-skills.json)
-- [MIT license](LICENSE)
+```sh
+npx dependencies-skills --help
+npx dependencies-skills --version
+npx dependencies-skills check
+npx dependencies-skills sync
+```
+
+Commit the updated `.agents/skills/` files and `skills-lock.json` alongside
+the dependency change. `check` leaves the project untouched. It exits with
+`0` when skills are current, `1` for detected drift, and `2` for usage or
+verification errors. `sync` exits with `0` after verification and `2` on
+failure.
+
+## Configuration
+
+Create [`dependencies-skills.json`](examples/dependencies-skills.json) in the
+project root. Both commands accept `--config` with an absolute or root-relative
+path.
+
+- `projects` contains exact workspace names or root-relative paths. Use `.`
+  for the root package. Selected projects that declare the mapped dependency
+  must agree on its locked version.
+- Each entry in `mappings` provides the direct `dependency`, skill `name`,
+  and GitHub `source` in `owner/repo` form. An optional `gitTag` pattern must
+  contain `{version}`. By default the CLI tries `v{version}` and then
+  `{version}`.
+- `agent` selects the Skills CLI target during staging and defaults to
+  `universal`. The final vendored files go under `.agents/skills/`.
+
+Select the package manager with `--package-manager`, the root
+`packageManager` declaration, or a single recognized lockfile, in that order.
+This version supports pnpm registry resolutions with lockfile version 9.0,
+including root packages and workspaces, tested with pnpm 10.34.10. Install first
+with `pnpm install --frozen-lockfile`. Missing or mismatched required packages
+fail verification. Omitted optional packages are reported separately.
+
+If the matching installed package exposes the mapped skill at `SKILL.md`,
+`skills/*/SKILL.md`, or `dist/skills/*/SKILL.md`, remove that mapping and use
+Vercel's `npx skills sync` to install the bundled skill.
+
+## Development
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm typecheck
+pnpm test
+npm pack
+```
+
+`npm pack` compiles the TypeScript CLI and packages the compiled executable,
+runtime files, documentation, and MIT license.

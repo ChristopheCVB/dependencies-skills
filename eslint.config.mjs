@@ -5,6 +5,7 @@ import pluginJs from '@eslint/js'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig(
+  { ignores: ['dist/', 'coverage/'] },
   {
     files: ['**/*.{js,mjs,cjs,ts,cts,mts}'],
   },
