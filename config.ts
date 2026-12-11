@@ -1,20 +1,54 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { getSupportedAgents, type AgentInfo } from 'skills'
-import { gitRepository, type GitRepository } from './repository.js'
+import { getSupportedAgents } from 'skills'
+import { z } from 'zod'
+import { gitRepository } from './repository.js'
 
-export interface Mapping {
-  dependency: string
-  name: string
-  source?: GitRepository
-  gitTag?: string
-}
+const invalidSource = 'Expected a Git URL or GitHub owner/repo'
+const invalidAgent = 'Expected a supported Skills agent ID'
 
-export interface Config {
-  projects: string[]
-  mappings: Mapping[]
-  agent: AgentInfo
-}
+const mappingSchema = z.object({
+  dependency: z.string()
+    .regex(/^(?:@[\w-][\w.-]*\/)?[\w][\w.-]*$/, 'Expected a direct dependency name'),
+  name: z.string()
+    .regex(/^[a-z0-9][a-z0-9._-]{0,254}$/, 'Expected a valid skill name')
+    .refine((name) => !name.endsWith('.') && !/^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|$)/.test(name),
+      'Expected a skill name usable as a directory on all platforms'),
+  source: z.string(invalidSource).transform((source, ctx) => {
+    const repository = gitRepository(source)
+    if (repository) return repository
+    ctx.issues.push({ code: 'custom', input: source, message: invalidSource })
+    return z.NEVER
+  }).optional(),
+  gitTag: z.string()
+    .includes('{version}', 'gitTag must be a pattern containing {version}')
+    .optional(),
+})
+
+const configSchema = z.object({
+  projects: z.array(z.string().refine((project) => project.trim().length > 0, 'Expected a nonblank project selector'))
+    .nonempty('Expected at least one project'),
+  mappings: z.array(mappingSchema).nonempty('Expected at least one skill mapping').superRefine((mappings, ctx) => {
+    const names = new Set<string>()
+    for (const [index, { name }] of mappings.entries()) {
+      if (names.has(name)) ctx.addIssue({
+        code: 'custom',
+        path: [index, 'name'],
+        message: `Duplicate skill mapping for ${name}`,
+      })
+      names.add(name)
+    }
+  }),
+  agent: z.string(invalidAgent).transform((id, ctx) => {
+    const agent = getSupportedAgents().find((agent) => agent.id === id)
+    if (agent) return agent
+    ctx.issues.push({ code: 'custom', input: id, message: invalidAgent })
+    return z.NEVER
+  }).prefault('universal'),
+})
+
+export type Mapping = z.output<typeof mappingSchema>
+export type Config = z.output<typeof configSchema>
 
 const lockfiles = {
   pnpm: ['pnpm-lock.yaml'],
@@ -37,35 +71,9 @@ export function readJsonObject(path: string): Record<string, unknown> {
 
 export function readConfig(path: string): Config {
   if (!existsSync(path)) throw new Error(`Skills config is unavailable at ${path}`)
-  const config = readJsonObject(path)
-  if (!Array.isArray(config.projects) || !config.projects.length ||
-      !config.projects.every((project) => typeof project === 'string' && project.trim()) ||
-      !Array.isArray(config.mappings) || !config.mappings.length) {
-    throw new Error('Expected nonempty projects and mappings arrays in the skills config')
-  }
-  const agentId = config.agent === undefined ? 'universal' : config.agent
-  const agent = getSupportedAgents().find(({ id }) => id === agentId)
-  if (!agent) throw new Error('Expected a supported Skills agent ID in the agent field')
-
-  const names = new Set<string>()
-  const mappings = config.mappings.map((mapping: unknown) => {
-    if (!isRecord(mapping)) throw new Error('Expected a skill mapping object')
-    const { dependency, name, source, gitTag } = mapping
-    if (typeof dependency !== 'string' || !/^(?:@[\w-][\w.-]*\/)?[\w][\w.-]*$/.test(dependency) ||
-        typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,254}$/.test(name) ||
-        name.endsWith('.') || /^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|$)/.test(name)) {
-      throw new Error('Each skill mapping requires a direct dependency and a valid skill name')
-    }
-    const repository = typeof source === 'string' ? gitRepository(source) : undefined
-    if (source !== undefined && !repository) throw new Error(`${name}: expected a Git URL or GitHub owner/repo in source`)
-    if (gitTag !== undefined && (typeof gitTag !== 'string' || !gitTag.includes('{version}'))) {
-      throw new Error(`${name}: gitTag must be a pattern containing {version}`)
-    }
-    if (names.has(name)) throw new Error(`Duplicate skill mapping for ${name}`)
-    names.add(name)
-    return { dependency, name, source: repository, gitTag }
-  })
-  return { projects: config.projects, mappings, agent }
+  const result = configSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')))
+  if (!result.success) throw new Error(`Invalid skills config at ${path}\n${z.prettifyError(result.error)}`)
+  return result.data
 }
 
 export function stringArray(value: unknown): value is string[] {
