@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createConsola } from 'consola'
 import type { AgentInfo } from 'skills'
+import { createBunAdapter } from './bun.js'
 import { isRecord, readConfig, readJsonObject, selectManager, type Config, type Mapping } from './config.js'
 import { gitTagCommits, withPinnedGitRepository, type LockedGit } from './git.js'
 import { findBundledSkill, locateNodeModule } from './installed.js'
@@ -279,8 +280,8 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
   const config = readConfig(configPath)
   const manifest = readJsonObject(join(root, 'package.json'))
   const { manager, path } = selectManager(root, manifest, managerOverride)
-  if (manager !== 'pnpm') throw new Error(`Unsupported package manager lockfile format for ${manager}`)
-  const adapter = createPnpmAdapter(root, path)
+  if (manager !== 'pnpm' && manager !== 'bun') throw new Error(`Unsupported package manager lockfile format for ${manager}`)
+  const adapter = manager === 'bun' ? createBunAdapter(path) : createPnpmAdapter(root, path)
   const pairs = (await resolvePairs(config, manifest, adapter)).map(resolveUpstream)
   logger.info(`Comparing ${pairs.length} mapped skills with the ${manager} lockfile`)
   const originalLock = readLock()

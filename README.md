@@ -47,11 +47,20 @@ fail verification. Omitted optional packages are reported separately. If a
 Git dependency's version is missing from the lockfile, the CLI reads it from
 the locked commit in a temporary Git repository outside the workspace.
 
+Bun registry dependencies support text `bun.lock` formats 0 through 3,
+including hoisted and isolated installs. Run `bun install --frozen-lockfile`
+before checking or syncing. Migrate legacy `bun.lockb` projects to the text
+lockfile first. [Bun lockfile documentation](https://bun.com/docs/pm/lockfile)
+
 If the matching installed package exposes the mapped skill at `SKILL.md`,
 `skills/*/SKILL.md`, or `dist/skills/*/SKILL.md`, remove that mapping and use
 Vercel's `npx skills sync` to install the bundled skill.
 
 ## Development
+
+Run `mise install` to install the Node and pnpm versions declared in
+`package.json`. The packed Bun fixtures use a Bun executable on `PATH`. Set
+`DEPENDENCIES_SKILLS_TEST_BUN` to test with a specific Bun executable.
 
 ```sh
 pnpm install --frozen-lockfile
