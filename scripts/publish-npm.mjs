@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { requireTrustedPublish, stableVersion } from './release-identity.mjs'
 
 const registry = 'https://registry.npmjs.org'
-const stableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const [mode, artifactDirectory] = process.argv.slice(2)
 const { RELEASE_SHA, RELEASE_TAG, RELEASE_VERSION, RELEASE_INTEGRITY } = process.env
 
@@ -13,16 +13,15 @@ if (!['publish', 'verify'].includes(mode) || !artifactDirectory ||
   !RELEASE_SHA || !RELEASE_TAG || !RELEASE_VERSION || !RELEASE_INTEGRITY) {
   throw new Error('Provide RELEASE_SHA, RELEASE_TAG, RELEASE_VERSION, and RELEASE_INTEGRITY to publish-npm.mjs <publish|verify> <artifact-directory>')
 }
+if (mode === 'publish') {
+  requireTrustedPublish(process.env, { sha: RELEASE_SHA, tag: RELEASE_TAG, version: RELEASE_VERSION })
+}
 
 const directory = resolve(artifactDirectory)
 execFileSync(process.execPath, [
   fileURLToPath(new URL('./release-artifact.mjs', import.meta.url)), 'verify', directory,
 ], { stdio: 'inherit' })
 const { name, version, tag, sha, filename, integrity } = JSON.parse(readFileSync(join(directory, 'artifact.json'), 'utf8'))
-if (!stableVersion.test(version)) throw new Error(`Expected a stable version, received ${version}`)
-if (mode === 'publish' && (version === '1.0.0' || version.startsWith('0.'))) {
-  throw new Error('Trusted publishing is reserved for versions after the interactive v1.0.0 bootstrap')
-}
 
 async function readRegistry() {
   const response = await fetch(`${registry}/${name}`, {

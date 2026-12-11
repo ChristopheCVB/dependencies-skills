@@ -4,12 +4,25 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Rehearse bootstrap on a branch, or recover publication on a release tag
+        type: choice
+        options: [bootstrap-rehearsal, recover-publish]
+        default: bootstrap-rehearsal
+        required: true
+      run-id:
+        description: Original push workflow run ID for recover-publish
+        type: string
+      artifact-id:
+        description: Tested npm tarball artifact ID from the original run for recover-publish
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-please-${{ github.event_name }}
+  group: release-please-${{ github.event_name }}-${{ inputs.mode || 'main' }}
   cancel-in-progress: false
 
 jobs:
@@ -29,6 +42,8 @@ jobs:
     steps:
       - uses: googleapis/release-please-action@v5
         id: release
+        with:
+          skip-github-pull-request: true
       - name: Require exact release coordinates
         if: steps.release.outputs.release_created == 'true'
         env:
@@ -38,10 +53,55 @@ jobs:
         run: |
           [[ "$SHA" =~ ^[0-9a-f]{40}$ && -n "$VERSION" && "$TAG" == "v$VERSION" ]]
 
-  verify-release:
+  release-pr:
     needs: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          skip-github-release: true
+
+  validate-dispatch:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate the selected mode and ref
+        env:
+          MODE: ${{ inputs.mode }}
+          ORIGINAL_RUN_ID: ${{ inputs.run-id }}
+          ORIGINAL_ARTIFACT_ID: ${{ inputs.artifact-id }}
+        run: |
+          case "$MODE" in
+            bootstrap-rehearsal)
+              if [[ "$GITHUB_REF" == refs/heads/* && -z "$ORIGINAL_RUN_ID" && -z "$ORIGINAL_ARTIFACT_ID" ]]; then
+                exit 0
+              fi
+              echo 'Select a branch and leave both artifact recovery IDs empty for a bootstrap rehearsal.' >&2
+              ;;
+            recover-publish)
+              if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REPOSITORY" == ChristopheCVB/dependencies-skills &&
+                    "$ORIGINAL_RUN_ID" =~ ^[1-9][0-9]*$ && "$ORIGINAL_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+                exit 0
+              fi
+              echo 'Select a release tag in the package repository and provide both numeric recovery IDs.' >&2
+              ;;
+            *)
+              echo 'Select bootstrap-rehearsal or recover-publish.' >&2
+              ;;
+          esac
+          exit 1
+
+  verify-release:
+    needs: [release-please, validate-dispatch]
     if: >-
-      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      ${{ !cancelled() &&
+        ((needs.validate-dispatch.result == 'success' && inputs.mode == 'bootstrap-rehearsal') ||
         (needs.release-please.result == 'success' && needs.release-please.outputs.release-created == 'true')) }}
     uses: ./.github/workflows/ci.yml
     with:
@@ -83,23 +143,137 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  publish-npm:
+  record-tested-artifact:
     needs: verify-release
     if: >-
       github.event_name == 'push' &&
       github.repository == 'ChristopheCVB/dependencies-skills' &&
-      vars.NPM_TRUSTED_PUBLISHING_ENABLED == 'true' &&
       needs.verify-release.outputs.version != '1.0.0'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
+    timeout-minutes: 5
     env:
       RELEASE_SHA: ${{ needs.verify-release.outputs.sha }}
       RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
       RELEASE_VERSION: ${{ needs.verify-release.outputs.version }}
       RELEASE_INTEGRITY: ${{ needs.verify-release.outputs.integrity }}
+      RELEASE_ARTIFACT_ID: ${{ needs.verify-release.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          install_args: node
+          cache: false
+      - name: Record the artifact tested by the full matrix
+        run: node scripts/recover-release.mjs record "$RUNNER_TEMP/verified-release"
+      - name: Record the run and tarball IDs for tag recovery
+        run: |
+          {
+            echo "## Verified ${RELEASE_TAG} tarball"
+            echo
+            printf -- '- Original run ID: `%s`\n' "$GITHUB_RUN_ID"
+            printf -- '- [Tested artifact ID %s](%s/%s/actions/runs/%s/artifacts/%s)\n' \
+              "$RELEASE_ARTIFACT_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$RELEASE_ARTIFACT_ID"
+            printf -- '- Commit: `%s`\n' "$RELEASE_SHA"
+            printf -- '- SHA-512 SRI: `%s`\n' "$RELEASE_INTEGRITY"
+            if [[ "$GITHUB_SHA" != "$RELEASE_SHA" ]]; then
+              echo
+              printf 'The workflow SHA differs from the release commit. Dispatch this workflow on `%s` with `recover-publish` and the IDs above.\n' "$RELEASE_TAG"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-verified-${{ env.RELEASE_ARTIFACT_ID }}
+          path: ${{ runner.temp }}/verified-release
+          if-no-files-found: error
+
+  recover-artifact:
+    needs: validate-dispatch
+    if: inputs.mode == 'recover-publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      ORIGINAL_RUN_ID: ${{ inputs.run-id }}
+      ORIGINAL_ARTIFACT_ID: ${{ inputs.artifact-id }}
+    outputs:
+      run-id: ${{ steps.verify.outputs.run-id }}
+      artifact-id: ${{ steps.verify.outputs.artifact-id }}
+      sha: ${{ steps.verify.outputs.sha }}
+      tag: ${{ steps.verify.outputs.tag }}
+      version: ${{ steps.verify.outputs.version }}
+      integrity: ${{ steps.verify.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          install_args: node
+          cache: false
+      - name: Validate the original workflow run and artifact IDs
+        id: locate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/recover-release.mjs locate
+      - uses: actions/download-artifact@v8
+        id: receipt
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ORIGINAL_RUN_ID }}
+          artifact-ids: ${{ steps.locate.outputs.receipt-id }}
+          path: ${{ runner.temp }}/verified-release
+      - uses: actions/download-artifact@v8
+        id: tarball
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ORIGINAL_RUN_ID }}
+          artifact-ids: ${{ env.ORIGINAL_ARTIFACT_ID }}
+          path: ${{ runner.temp }}/tested npm artifact
+      - name: Verify the original receipt and tarball against the release tag
+        id: verify
+        env:
+          RECEIPT_DIRECTORY: ${{ steps.receipt.outputs.download-path }}
+          ARTIFACT_DIRECTORY: ${{ steps.tarball.outputs.download-path }}
+        run: node scripts/recover-release.mjs verify "$RECEIPT_DIRECTORY" "$ARTIFACT_DIRECTORY"
+
+  publish-npm:
+    needs: [verify-release, record-tested-artifact, recover-artifact]
+    if: >-
+      ${{ !cancelled() && github.repository == 'ChristopheCVB/dependencies-skills' &&
+        vars.NPM_TRUSTED_PUBLISHING_ENABLED == 'true' &&
+        ((github.event_name == 'push' && needs.record-tested-artifact.result == 'success' &&
+          github.sha == needs.verify-release.outputs.sha) ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'recover-publish' &&
+          needs.recover-artifact.result == 'success' && github.sha == needs.recover-artifact.outputs.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: dependencies-skills-npm-publication
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    outputs:
+      run-id: ${{ env.ARTIFACT_RUN_ID }}
+      artifact-id: ${{ env.ARTIFACT_ID }}
+      sha: ${{ env.RELEASE_SHA }}
+      tag: ${{ env.RELEASE_TAG }}
+      version: ${{ env.RELEASE_VERSION }}
+      integrity: ${{ env.RELEASE_INTEGRITY }}
+    env:
+      RELEASE_SHA: ${{ needs.recover-artifact.outputs.sha || needs.verify-release.outputs.sha }}
+      RELEASE_TAG: ${{ needs.recover-artifact.outputs.tag || needs.verify-release.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.recover-artifact.outputs.version || needs.verify-release.outputs.version }}
+      RELEASE_INTEGRITY: ${{ needs.recover-artifact.outputs.integrity || needs.verify-release.outputs.integrity }}
+      ARTIFACT_RUN_ID: ${{ needs.recover-artifact.outputs.run-id || github.run_id }}
+      ARTIFACT_ID: ${{ needs.recover-artifact.outputs.artifact-id || needs.verify-release.outputs.artifact-id }}
       MISE_NODE_VERSION: '26.14.0'
     steps:
       - uses: actions/checkout@v7
@@ -115,7 +289,9 @@ jobs:
       - uses: actions/download-artifact@v8
         id: download
         with:
-          artifact-ids: ${{ needs.verify-release.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ env.ARTIFACT_RUN_ID }}
+          artifact-ids: ${{ env.ARTIFACT_ID }}
           path: ${{ runner.temp }}/tested npm artifact
       - name: Verify the artifact and publish it with npm trusted publishing
         env:
@@ -123,14 +299,17 @@ jobs:
         run: node scripts/publish-npm.mjs publish "$ARTIFACT_DIRECTORY"
 
   verify-npm:
-    needs: [verify-release, publish-npm]
+    needs: publish-npm
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     env:
-      RELEASE_SHA: ${{ needs.verify-release.outputs.sha }}
-      RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
-      RELEASE_VERSION: ${{ needs.verify-release.outputs.version }}
-      RELEASE_INTEGRITY: ${{ needs.verify-release.outputs.integrity }}
+      RELEASE_SHA: ${{ needs.publish-npm.outputs.sha }}
+      RELEASE_TAG: ${{ needs.publish-npm.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.publish-npm.outputs.version }}
+      RELEASE_INTEGRITY: ${{ needs.publish-npm.outputs.integrity }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -141,7 +320,9 @@ jobs:
       - uses: actions/download-artifact@v8
         id: download
         with:
-          artifact-ids: ${{ needs.verify-release.outputs.artifact-id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.publish-npm.outputs.run-id }}
+          artifact-ids: ${{ needs.publish-npm.outputs.artifact-id }}
           path: ${{ runner.temp }}/tested npm artifact
       - name: Verify the registry version, latest tag, and integrity
         env:
