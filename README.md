@@ -129,3 +129,6 @@ A release caller uses the `artifact-id`, `filename`, `integrity`, `sha`,
 `node scripts/release-artifact.mjs verify <artifact-directory>` from the exact
 tagged checkout with the corresponding `RELEASE_SHA`, `RELEASE_TAG`,
 `RELEASE_VERSION`, and `RELEASE_INTEGRITY` values before using the tarball.
+
+See [Releasing](.github/releasing.md) for the 1.0.0 rehearsal and bootstrap,
+npm trusted publishing setup, and release job retries.

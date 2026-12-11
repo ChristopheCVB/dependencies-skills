@@ -1,0 +1,151 @@
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release-created: ${{ steps.release.outputs.release_created }}
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+      - name: Require exact release coordinates
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          SHA: ${{ steps.release.outputs.sha }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ && -n "$VERSION" && "$TAG" == "v$VERSION" ]]
+
+  verify-release:
+    needs: release-please
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+        (needs.release-please.result == 'success' && needs.release-please.outputs.release-created == 'true')) }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      sha: ${{ github.event_name == 'workflow_dispatch' && github.sha || needs.release-please.outputs.sha }}
+      tag: ${{ github.event_name == 'workflow_dispatch' && 'v1.0.0' || needs.release-please.outputs.tag }}
+      version: ${{ github.event_name == 'workflow_dispatch' && '1.0.0' || needs.release-please.outputs.version }}
+      bootstrap-rehearsal: ${{ github.event_name == 'workflow_dispatch' }}
+
+  bootstrap-artifact:
+    needs: verify-release
+    if: needs.verify-release.outputs.version == '1.0.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
+      RELEASE_SHA: ${{ needs.verify-release.outputs.sha }}
+      RELEASE_FILENAME: ${{ needs.verify-release.outputs.filename }}
+      RELEASE_INTEGRITY: ${{ needs.verify-release.outputs.integrity }}
+      ARTIFACT_ID: ${{ needs.verify-release.outputs.artifact-id }}
+    steps:
+      - name: Record the verified bootstrap artifact
+        run: |
+          {
+            echo "## Verified ${RELEASE_TAG} tarball"
+            echo
+            echo "- Commit: \`${RELEASE_SHA}\`"
+            echo "- SHA-512 SRI: \`${RELEASE_INTEGRITY}\`"
+            echo "- [Download artifact ${ARTIFACT_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${ARTIFACT_ID})"
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              echo
+              echo "The npm package owner can download and verify the artifact, then publish with interactive 2FA."
+              echo
+              echo '```sh'
+              echo "npm publish ./${RELEASE_FILENAME} --access public --tag latest --registry https://registry.npmjs.org"
+              echo '```'
+            else
+              echo
+              echo "This rehearsal used runner-local tags. Use the artifact from the actual tagged release for bootstrap."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-npm:
+    needs: verify-release
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'ChristopheCVB/dependencies-skills' &&
+      vars.NPM_TRUSTED_PUBLISHING_ENABLED == 'true' &&
+      needs.verify-release.outputs.version != '1.0.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_SHA: ${{ needs.verify-release.outputs.sha }}
+      RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.verify-release.outputs.version }}
+      RELEASE_INTEGRITY: ${{ needs.verify-release.outputs.integrity }}
+      MISE_NODE_VERSION: '26.14.0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          install_args: node
+          cache: false
+      - run: npm --version
+      - uses: actions/download-artifact@v8
+        id: download
+        with:
+          artifact-ids: ${{ needs.verify-release.outputs.artifact-id }}
+          path: ${{ runner.temp }}/tested npm artifact
+      - name: Verify the artifact and publish it with npm trusted publishing
+        env:
+          ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
+        run: node scripts/publish-npm.mjs publish "$ARTIFACT_DIRECTORY"
+
+  verify-npm:
+    needs: [verify-release, publish-npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_SHA: ${{ needs.verify-release.outputs.sha }}
+      RELEASE_TAG: ${{ needs.verify-release.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.verify-release.outputs.version }}
+      RELEASE_INTEGRITY: ${{ needs.verify-release.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+      - uses: actions/download-artifact@v8
+        id: download
+        with:
+          artifact-ids: ${{ needs.verify-release.outputs.artifact-id }}
+          path: ${{ runner.temp }}/tested npm artifact
+      - name: Verify the registry version, latest tag, and integrity
+        env:
+          ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
+        run: node scripts/publish-npm.mjs verify "$ARTIFACT_DIRECTORY"
+      - name: Run the published CLI with npx
+        run: node scripts/smoke-npm.mjs "$RELEASE_VERSION"

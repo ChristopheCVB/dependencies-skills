@@ -38,6 +38,10 @@
   "version": "1.0.0",
   "type": "module",
   "description": "Vendor repository skills at the versions selected by dependency lockfiles",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChristopheCVB/dependencies-skills.git"
+  },
   "engines": {
     "node": ">=22.20.0"
   },

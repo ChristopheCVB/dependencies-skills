@@ -4,8 +4,11 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const packageName = 'dependencies-skills'
+const repository = 'git+https://github.com/ChristopheCVB/dependencies-skills.git'
 const [operation, directory] = process.argv.slice(2)
-const { RELEASE_SHA, RELEASE_TAG, RELEASE_VERSION, RELEASE_INTEGRITY, GITHUB_OUTPUT } = process.env
+const {
+  RELEASE_SHA, RELEASE_TAG, RELEASE_VERSION, RELEASE_INTEGRITY, RELEASE_BOOTSTRAP_REHEARSAL, GITHUB_OUTPUT,
+} = process.env
 
 function requireMatch(actual, expected, label) {
   if (actual !== expected) throw new Error(`${label}: expected ${expected}, received ${actual}`)
@@ -34,6 +37,12 @@ function artifactIdentity() {
     }
     requireMatch(version, RELEASE_VERSION, 'Package version')
     requireMatch(RELEASE_TAG, `v${version}`, 'Release tag')
+    if (RELEASE_BOOTSTRAP_REHEARSAL === 'true') {
+      requireMatch(version, '1.0.0', 'Bootstrap rehearsal version')
+      // Create a runner-local tag only. An existing tag at a different SHA still fails verification.
+      const existing = git('tag', '--list', RELEASE_TAG)
+      if (!existing) git('tag', RELEASE_TAG, sha)
+    }
     requireMatch(git('rev-parse', '--verify', `refs/tags/${RELEASE_TAG}^{commit}`), sha, 'Tagged commit')
   }
   return { name, version, tag: RELEASE_TAG || null, sha, filename: `${name}-${version}.tgz` }
@@ -66,6 +75,7 @@ async function pack(identity, metadataFile) {
   const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   requireMatch(manifest.name, identity.name, 'Packed package name')
   requireMatch(manifest.version, identity.version, 'Packed package version')
+  requireMatch(manifest.repository?.url, repository, 'Packed repository URL')
 
   writeFileSync(metadataFile, JSON.stringify({ ...identity, integrity: digest }, null, 2) + '\n', { flag: 'wx' })
 }
