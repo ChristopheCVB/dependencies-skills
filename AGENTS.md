@@ -82,8 +82,7 @@ Keep package-manager and Git fixtures isolated in temporary directories.
 
 Use the [publishing instructions](README.md#publishing) to run **Release to
 npm** on a release tag. The matrix and publish job download the same tarball by
-artifact ID and GitHub verifies its digest. The first release is published
-manually from the tested tarball.
+artifact ID and GitHub verifies its digest.
 
 ## Agent skills
 

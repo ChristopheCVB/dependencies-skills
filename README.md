@@ -134,5 +134,4 @@ Yarn 4.19.0 with both linkers, and Bun 1.4.4.
 
 After Release Please creates a tag, run **Release to npm** on that tag. For
 example, run `gh workflow run release.yml --ref v1.0.1`. The workflow publishes
-the tested tarball after CI passes for versions after the manual `1.0.0`
-bootstrap.
+the tested tarball after CI passes.
