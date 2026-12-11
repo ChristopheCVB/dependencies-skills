@@ -1,6 +1,18 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createConsola } from 'consola'
@@ -17,14 +29,17 @@ export interface SkillRevision {
 
 interface SkillLock {
   version: 1 | 2
-  skills: Record<string, {
-    source: string
-    sourceType?: string
-    sourceUrl?: string
-    ref?: string
-    commit?: string
-    computedHash?: string
-  }>
+  skills: Record<
+    string,
+    {
+      source: string
+      sourceType?: string
+      sourceUrl?: string
+      ref?: string
+      commit?: string
+      computedHash?: string
+    }
+  >
 }
 interface InstalledSkill {
   name: string
@@ -50,12 +65,20 @@ function findDrift<T extends SkillRevision>(pairs: T[], cwd: string, lock: Skill
   const installed: InstalledSkill[] = JSON.parse(runSkills(['list', '--json'], cwd))
   return pairs.filter(({ name, repository, ref, commit }) => {
     const entry = Object.hasOwn(lock.skills, name) ? lock.skills[name] : undefined
-    return typeof entry?.source !== 'string' || gitRepository(entry.source)?.identity !== repository.identity ||
+    return (
+      typeof entry?.source !== 'string' ||
+      gitRepository(entry.source)?.identity !== repository.identity ||
       entry.ref !== ref ||
       entry.commit !== commit ||
       !/^[a-f0-9]{64}$/.test(entry.computedHash ?? '') ||
-      !installed.some((skill) => skill.name === name && skill.status === 'tracked' &&
-        skill.path !== null && resolve(cwd, skill.path) === join(cwd, skillsDirectory, name))
+      !installed.some(
+        skill =>
+          skill.name === name &&
+          skill.status === 'tracked' &&
+          skill.path !== null &&
+          resolve(cwd, skill.path) === join(cwd, skillsDirectory, name),
+      )
+    )
   })
 }
 
@@ -63,7 +86,9 @@ function parseLock(contents?: string): SkillLock {
   if (contents === undefined) return { version: 2, skills: {} }
   const lock: unknown = JSON.parse(contents)
   if (!isRecord(lock) || (lock.version !== 1 && lock.version !== 2) || !isRecord(lock.skills)) {
-    throw new Error('Invalid skills-lock.json. Expected a version 1 or 2 lock with a skills object.')
+    throw new Error(
+      'Invalid skills-lock.json. Expected a version 1 or 2 lock with a skills object.',
+    )
   }
   return { ...lock, version: lock.version, skills: lock.skills as SkillLock['skills'] }
 }
@@ -81,7 +106,7 @@ export function inspectSkills<T extends SkillRevision>(root: string, pairs: T[])
 // entries and their hash format when updating a consumer still on that version.
 function legacySkillHash(directory: string) {
   function collect(path: string, prefix = ''): string[] {
-    return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
+    return readdirSync(path, { withFileTypes: true }).flatMap(entry => {
       const file = prefix + entry.name
       if (entry.isFile()) return [file]
       if (entry.isDirectory() && entry.name !== '.git' && entry.name !== 'node_modules') {
@@ -97,7 +122,12 @@ function legacySkillHash(directory: string) {
   return hash.digest('hex')
 }
 
-export function syncSkills(root: string, pairs: SkillRevision[], originalLock: string | undefined, agent: string) {
+export function syncSkills(
+  root: string,
+  pairs: SkillRevision[],
+  originalLock: string | undefined,
+  agent: string,
+) {
   // Stage all downloads before replacing any installed skill or the shared lockfile.
   const staging = mkdtempSync(join(root, '.skills-sync-'))
   const replaced: { target: string; backup: string; hadSkill: boolean }[] = []
@@ -112,9 +142,12 @@ export function syncSkills(root: string, pairs: SkillRevision[], originalLock: s
     const stagedSources = new Map<string, string>()
     for (const { name, repository, ref, commit } of pairs) {
       logger.info(`Installing ${name} from ${repository.source} at ${ref} for ${agent}`)
-      withPinnedGitRepository({ repository, commit }, (directory) => {
+      withPinnedGitRepository({ repository, commit }, directory => {
         const locator = pathToFileURL(directory).href
-        runSkills(['add', locator, '--skill', name, '--agent', ...agents, '--yes', '--quiet'], staging)
+        runSkills(
+          ['add', locator, '--skill', name, '--agent', ...agents, '--yes', '--quiet'],
+          staging,
+        )
         stagedSources.set(name, locator)
       })
     }
@@ -122,7 +155,11 @@ export function syncSkills(root: string, pairs: SkillRevision[], originalLock: s
     const stagedLock = parseLock(readFileSync(join(staging, lockfile), 'utf8'))
     for (const { name, repository, ref, commit } of pairs) {
       const entry = stagedLock.skills[name]
-      if (entry?.commit !== commit || entry.ref !== undefined || entry.source !== stagedSources.get(name)) {
+      if (
+        entry?.commit !== commit ||
+        entry.ref !== undefined ||
+        entry.source !== stagedSources.get(name)
+      ) {
         throw new Error(`Could not install ${name} at ${ref}`)
       }
       entry.source = repository.source
@@ -134,7 +171,9 @@ export function syncSkills(root: string, pairs: SkillRevision[], originalLock: s
     writeFileSync(join(staging, lockfile), `${JSON.stringify(stagedLock, null, 2)}\n`)
     const drift = findDrift(pairs, staging, stagedLock)
     if (drift.length) {
-      throw new Error(`Could not install ${drift.map(({ name, ref }) => `${name} at ${ref}`).join(', ')}`)
+      throw new Error(
+        `Could not install ${drift.map(({ name, ref }) => `${name} at ${ref}`).join(', ')}`,
+      )
     }
     const nextLock = parseLock(originalLock)
     for (const { name } of pairs) {
@@ -147,7 +186,10 @@ export function syncSkills(root: string, pairs: SkillRevision[], originalLock: s
       mutex = openSync(mutexPath, 'wx')
     } catch (error) {
       if (isRecord(error) && error.code === 'EEXIST') {
-        throw new Error('Another process is updating skills-lock.json. Rerun sync after it finishes.', { cause: error })
+        throw new Error(
+          'Another process is updating skills-lock.json. Rerun sync after it finishes.',
+          { cause: error },
+        )
       }
       throw error
     }

@@ -9,7 +9,10 @@ export const configName = 'dependencies-skills.json'
 export const source = 'example/ui'
 export const genericSource = 'https://git.example.test:8443/Team/Example'
 export const skillDocument = '---\nname: ui-guide\ndescription: Example UI guide\n---\n\nRead me.\n'
-export const eveSkillDocument = skillDocument.replace('---\n\nRead me.', 'allowed-tools: Bash\n---\n\nRead me.')
+export const eveSkillDocument = skillDocument.replace(
+  '---\n\nRead me.',
+  'allowed-tools: Bash\n---\n\nRead me.',
+)
 
 export function gitIn(cwd: string, ...args: string[]) {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
@@ -47,14 +50,34 @@ export function createCliFixture() {
     git('init', '-q')
     writeFileSync(join(upstream, 'skills/ui-guide/SKILL.md'), skillDocument)
     git('add', '.')
-    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add skill')
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'Add skill',
+    )
     const commit = git('rev-parse', 'HEAD')
     git('tag', 'v1.0.0')
     git('tag', '7.0.0')
     git('tag', 'release/1.0.0')
     writeFileSync(join(upstream, 'skills/ui-guide/SKILL.md'), eveSkillDocument)
     git('add', '.')
-    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add allowed tools')
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'Add allowed tools',
+    )
     git('tag', 'with-tools/1.0.0')
     return commit
   }

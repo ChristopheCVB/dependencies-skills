@@ -30,6 +30,7 @@ jobs:
       - uses: ./.github/actions/setup
         id: setup
       - run: pnpm lint
+      - run: pnpm format:check
       - run: pnpm typecheck
       - name: Run source tests
         run: pnpm test:source

@@ -23,20 +23,31 @@ function skillName(file: string): string | undefined {
   } catch {
     return
   }
-  if (!isRecord(data) || typeof data.name !== 'string' || typeof data.description !== 'string') return
-  const cleanMetadata = (value: string) => stripVTControlCharacters(value)
-    // eslint-disable-next-line no-control-regex -- Match Vercel Skills metadata sanitization.
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
-    .replace(/[\r\n]+/g, ' ').trim()
+  if (!isRecord(data) || typeof data.name !== 'string' || typeof data.description !== 'string')
+    return
+  const cleanMetadata = (value: string) =>
+    stripVTControlCharacters(value)
+      // oxlint-disable-next-line no-control-regex -- Match Vercel Skills metadata sanitization.
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
   const name = cleanMetadata(data.name)
   if (!name || !cleanMetadata(data.description)) return
 
   const internal = isRecord(data.metadata) ? data.metadata.internal : undefined
-  if ((internal === true || internal === 'true' || internal === '1') &&
-      !['true', '1'].includes(process.env.INSTALL_INTERNAL_SKILLS ?? '')) return
+  if (
+    (internal === true || internal === 'true' || internal === '1') &&
+    !['true', '1'].includes(process.env.INSTALL_INTERNAL_SKILLS ?? '')
+  )
+    return
 
-  return name.toLowerCase().replace(/[^a-z0-9._]+/g, '-')
-    .replace(/^[.-]+|[.-]+$/g, '').slice(0, 255) || 'unnamed-skill'
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9._]+/g, '-')
+      .replace(/^[.-]+|[.-]+$/g, '')
+      .slice(0, 255) || 'unnamed-skill'
+  )
 }
 
 export function findBundledSkill(packagePath: string, name: string): string | undefined {
@@ -49,8 +60,11 @@ export function findBundledSkill(packagePath: string, name: string): string | un
     for (const entry of readdirSync(path).sort()) {
       const file = join(entry, 'SKILL.md')
       const childPath = join(path, entry)
-      if (statSync(childPath, { throwIfNoEntry: false })?.isDirectory() &&
-          skillName(join(path, file)) === name) return `${directory}/${entry}/SKILL.md`
+      if (
+        statSync(childPath, { throwIfNoEntry: false })?.isDirectory() &&
+        skillName(join(path, file)) === name
+      )
+        return `${directory}/${entry}/SKILL.md`
     }
   }
 }

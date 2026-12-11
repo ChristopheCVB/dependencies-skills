@@ -105,10 +105,14 @@ Set `DEPENDENCIES_SKILLS_TEST_BUN` to test with a specific Bun executable.
 ```sh
 pnpm install --frozen-lockfile
 pnpm lint
+pnpm format:check
 pnpm typecheck
 pnpm test
 pnpm pack
 ```
+
+Run `pnpm lint:fix` to apply lint fixes and `pnpm format` to format JavaScript
+and TypeScript files.
 
 Run `pnpm test:source` for the local CLI tests or
 `pnpm test:e2e` for the packed CLI tests.
@@ -118,10 +122,10 @@ runtime files, documentation, and MIT license.
 
 ### Tested release artifact
 
-[Reusable CI](.github/workflows/ci.yml) runs a frozen install, lint, type
-checking, and source tests before running `pnpm pack`. For a tagged release,
-CI verifies that the tag matches the package version and points to the workflow
-commit.
+[Reusable CI](.github/workflows/ci.yml) runs a frozen install, lint, a formatting
+check, type checking, and source tests before running `pnpm pack`. For a tagged
+release, CI verifies that the tag matches the package version and points to
+the workflow commit.
 
 Each matrix job downloads the tarball by artifact ID and uses GitHub's
 artifact digest verification before running the packed CLI via `npx` in

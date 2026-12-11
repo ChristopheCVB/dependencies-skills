@@ -12,7 +12,9 @@ interface Locator {
 interface PnpApi {
   setup(): void
   findPackageLocator(path: string): Locator | null
-  getPackageInformation(locator: Locator): { packageDependencies: Map<string, string | [string, string] | null> } | null
+  getPackageInformation(
+    locator: Locator,
+  ): { packageDependencies: Map<string, string | [string, string] | null> } | null
   resolveToUnqualified(request: string, issuer: string): string | null
 }
 
@@ -25,21 +27,27 @@ syncBuiltinESMExports()
 
 const issuer = project + sep
 const workspace = pnp.findPackageLocator(issuer)
-const reference = workspace && pnp.getPackageInformation(workspace)?.packageDependencies.get(dependency)
+const reference =
+  workspace && pnp.getPackageInformation(workspace)?.packageDependencies.get(dependency)
 const path = reference ? pnp.resolveToUnqualified(dependency, issuer) : null
 const manifestPath = path && join(path, 'package.json')
 if (manifestPath && existsSync(manifestPath)) {
   const { name: installedName, version: installedVersion } = readJsonObject(manifestPath)
-  const bundledSkill = installedName === packageName && installedVersion === version ?
-    findBundledSkill(path, name) : undefined
+  const bundledSkill =
+    installedName === packageName && installedVersion === version
+      ? findBundledSkill(path, name)
+      : undefined
   const locator = pnp.findPackageLocator(path)
-  const reference = locator?.reference.startsWith('virtual:') ?
-    locator.reference.slice(locator.reference.indexOf('#') + 1) : locator?.reference
-  process.stdout.write(JSON.stringify({
-    manifest: { name: installedName, version: installedVersion },
-    bundledSkill,
-    locator: locator && `${locator.name}@${reference}`,
-  }))
+  const reference = locator?.reference.startsWith('virtual:')
+    ? locator.reference.slice(locator.reference.indexOf('#') + 1)
+    : locator?.reference
+  process.stdout.write(
+    JSON.stringify({
+      manifest: { name: installedName, version: installedVersion },
+      bundledSkill,
+      locator: locator && `${locator.name}@${reference}`,
+    }),
+  )
 } else {
   process.stdout.write('null')
 }

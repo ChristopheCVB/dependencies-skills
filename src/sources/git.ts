@@ -17,16 +17,31 @@ export function lockedGit(locator: string, commit: string): LockedGit | undefine
 
 export function gitPinFromResolution(resolved: string): LockedGit | undefined {
   const [locator, commit, extra] = resolved.split('#')
-  return githubArchive(resolved) ?? (commit && extra === undefined ? lockedGit(locator, commit) : undefined)
+  return (
+    githubArchive(resolved) ??
+    (commit && extra === undefined ? lockedGit(locator, commit) : undefined)
+  )
 }
 
 function git(cwd: string, args: string[]) {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'file:git:http:https:ssh' }
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_ALLOW_PROTOCOL: 'file:git:http:https:ssh',
+  }
   // Git hooks can export paths that override the working directory.
   for (const key of [
-    'GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
-    'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_QUARANTINE_PATH', 'GIT_SHALLOW_FILE', 'GIT_NAMESPACE',
-  ]) delete env[key]
+    'GIT_DIR',
+    'GIT_COMMON_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_QUARANTINE_PATH',
+    'GIT_SHALLOW_FILE',
+    'GIT_NAMESPACE',
+  ])
+    delete env[key]
   return execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -36,22 +51,32 @@ function git(cwd: string, args: string[]) {
 }
 
 export function gitTagCommits(repository: GitRepository, tags: string[], cwd: string) {
-  const refs = tags.map((tag) => `refs/tags/${tag}`)
+  const refs = tags.map(tag => `refs/tags/${tag}`)
   let output: string
   try {
-    output = git(cwd, ['ls-remote', '--tags', '--', repository.locator, ...refs.flatMap((ref) => [ref, `${ref}^{}`])])
+    output = git(cwd, [
+      'ls-remote',
+      '--tags',
+      '--',
+      repository.locator,
+      ...refs.flatMap(ref => [ref, `${ref}^{}`]),
+    ])
   } catch {
     throw new Error(`Could not read Git tags from ${repository.source}`)
   }
-  const commits = new Map(output.split('\n').map((line) => {
-    const [commit, ref] = line.split('\t')
-    return [ref, commit.toLowerCase()]
-  }))
-  return new Map(tags.map((tag, index) => {
-    const ref = refs[index]
-    const commit = commits.get(`${ref}^{}`) ?? commits.get(ref)
-    return [tag, commit && fullCommit.test(commit) ? commit : undefined]
-  }))
+  const commits = new Map(
+    output.split('\n').map(line => {
+      const [commit, ref] = line.split('\t')
+      return [ref, commit.toLowerCase()]
+    }),
+  )
+  return new Map(
+    tags.map((tag, index) => {
+      const ref = refs[index]
+      const commit = commits.get(`${ref}^{}`) ?? commits.get(ref)
+      return [tag, commit && fullCommit.test(commit) ? commit : undefined]
+    }),
+  )
 }
 
 export function withPinnedGitRepository<T>(pin: LockedGit, read: (directory: string) => T): T {
@@ -60,11 +85,23 @@ export function withPinnedGitRepository<T>(pin: LockedGit, read: (directory: str
   try {
     try {
       git(directory, ['init', '--quiet', '--bare', '--template='])
-      git(directory, ['fetch', '--quiet', '--depth=1', '--no-tags', '--no-recurse-submodules', '--', pin.repository.locator, pin.commit])
-      if (git(directory, ['rev-parse', 'FETCH_HEAD^{commit}']) !== pin.commit) throw new Error('Commit mismatch')
+      git(directory, [
+        'fetch',
+        '--quiet',
+        '--depth=1',
+        '--no-tags',
+        '--no-recurse-submodules',
+        '--',
+        pin.repository.locator,
+        pin.commit,
+      ])
+      if (git(directory, ['rev-parse', 'FETCH_HEAD^{commit}']) !== pin.commit)
+        throw new Error('Commit mismatch')
       git(directory, ['update-ref', 'HEAD', pin.commit])
     } catch {
-      throw new Error(`Could not verify Git commit ${pin.commit} in ${pin.repository.source}. Ensure the locked commit is available or regenerate the package manager lockfile.`)
+      throw new Error(
+        `Could not verify Git commit ${pin.commit} in ${pin.repository.source}. Ensure the locked commit is available or regenerate the package manager lockfile.`,
+      )
     }
     return read(directory)
   } finally {
@@ -73,18 +110,30 @@ export function withPinnedGitRepository<T>(pin: LockedGit, read: (directory: str
 }
 
 export function readLockedGitManifest(pin: LockedGit, manifestPath = 'package.json') {
-  if (posix.normalize(manifestPath) !== manifestPath || posix.isAbsolute(manifestPath) || manifestPath.startsWith('../')) {
+  if (
+    posix.normalize(manifestPath) !== manifestPath ||
+    posix.isAbsolute(manifestPath) ||
+    manifestPath.startsWith('../')
+  ) {
     throw new Error('Invalid manifest path for Git evidence')
   }
-  return withPinnedGitRepository(pin, (directory) => {
+  return withPinnedGitRepository(pin, directory => {
     try {
-      const manifest: unknown = JSON.parse(git(directory, ['show', `${pin.commit}:${manifestPath}`]))
-      if (isRecord(manifest) && typeof manifest.name === 'string' && typeof manifest.version === 'string') {
+      const manifest: unknown = JSON.parse(
+        git(directory, ['show', `${pin.commit}:${manifestPath}`]),
+      )
+      if (
+        isRecord(manifest) &&
+        typeof manifest.name === 'string' &&
+        typeof manifest.version === 'string'
+      ) {
         return { version: manifest.version, packageName: manifest.name }
       }
     } catch {
       // The pinned package manifest has to be present and valid JSON.
     }
-    throw new Error(`Could not read a package manifest from Git commit ${pin.commit} in ${pin.repository.source}`)
+    throw new Error(
+      `Could not read a package manifest from Git commit ${pin.commit} in ${pin.repository.source}`,
+    )
   })
 }
