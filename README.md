@@ -54,6 +54,14 @@ checking or syncing. The packed CLI fixtures exercise root, hoisted workspace,
 and nested workspace installs with npm 10.9.3 and 11.21.3.
 [Package-lock format](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/)
 
+Yarn Classic supports registry packages and full Git pins with v1 `yarn.lock`
+and a `node_modules` install. The CLI resolves the selected root or workspace
+manifest's direct descriptors, including grouped lock entries, and can inspect
+packages linked into `node_modules`. Run `yarn install --frozen-lockfile`
+before checking or syncing. When Classic install state is available, the CLI
+compares the recorded Git source and commit with the lockfile. The packed CLI
+fixtures use Yarn 1.22.22.
+
 Yarn 4 supports registry dependencies and full Git pins with either Plug’n’Play
 or `node-modules`, including ZIP-backed and unplugged packages with Plug’n’Play.
 The supported Yarn 4 lockfile metadata versions are 8 through 10. Run

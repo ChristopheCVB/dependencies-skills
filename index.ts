@@ -15,7 +15,7 @@ import { createNpmAdapter } from './npm.js'
 import { createPnpmAdapter } from './pnpm.js'
 import { dependencyDeclaration, selectProjects, type ManagerAdapter } from './project.js'
 import { gitRepository, type GitRepository } from './repository.js'
-import { createYarn4Adapter, readYarn4Lock } from './yarn4.js'
+import { createYarnAdapter } from './yarn.js'
 
 type SkillPair = Omit<Mapping, 'source'> & { repository: GitRepository; tags: string[]; pin?: LockedGit }
 type ResolvedSkill = SkillPair & { tag: string; commit: string }
@@ -287,7 +287,7 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
     bun: () => createBunAdapter(path),
     npm: () => createNpmAdapter(root, path),
     pnpm: () => createPnpmAdapter(root, path),
-    yarn: () => createYarn4Adapter(root, readYarn4Lock(path), manifest),
+    yarn: () => createYarnAdapter(root, path, manifest),
   }[manager]()
   const pairs = (await resolvePairs(config, manifest, adapter)).map(resolveUpstream)
   logger.info(`Comparing ${pairs.length} mapped skills with the ${manager} lockfile`)

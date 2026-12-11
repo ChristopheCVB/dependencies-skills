@@ -165,7 +165,3 @@ export function createYarn4Adapter(root: string, lock: unknown, manifest: Record
     },
   }
 }
-
-export function readYarn4Lock(path: string): unknown {
-  return parse(readFileSync(path, 'utf8'))
-}
