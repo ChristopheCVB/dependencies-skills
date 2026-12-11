@@ -80,9 +80,10 @@ Keep package-manager and Git fixtures isolated in temporary directories.
 
 ## Releases
 
-Use the [release runbook](.github/releasing.md) for publishing from a release
-tag. CI packs once, verifies the artifact digest, and exercises the same
-tarball across the packed CLI matrix.
+Use the [publishing instructions](README.md#publishing) to run **Release to
+npm** on a release tag. The matrix and publish job download the same tarball by
+artifact ID and GitHub verifies its digest. The first release is published
+manually from the tested tarball.
 
 ## Agent skills
 

@@ -40,8 +40,9 @@ path.
   `.agents/skills/`.
 - The config and each mapping accept only the keys listed above.
 
-Select the package manager with `--package-manager`, the root
-`packageManager` declaration, or a single recognized lockfile, in that order.
+The CLI selects the package manager from `--package-manager`, then the root
+`packageManager` declaration. Without either, it requires lockfiles for exactly
+one supported package manager.
 This version supports pnpm registry resolutions and full Git pins with lockfile
 version 9.0, including root packages and workspaces, tested with pnpm 10.34.9.
 GitHub codeload archive locks and generic Git locks are supported. Install first
@@ -53,8 +54,8 @@ the locked commit in a temporary Git repository outside the workspace.
 npm supports registry packages (including aliases) and full Git pins in
 `package-lock.json` or `npm-shrinkwrap.json` with lockfile version 2 or 3.
 When both are present, npm shrinkwrap takes precedence. Run `npm ci` before
-checking or syncing. The packed CLI fixtures exercise root, hoisted workspace,
-and nested workspace installs with npm 10.9.3 and 11.21.3.
+checking or syncing. CI uses npm 10.9.3 to exercise root, hoisted workspace,
+and nested workspace installs with both lockfile versions.
 [Package-lock format](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/)
 
 Yarn Classic supports registry packages and full Git pins with v1 `yarn.lock`
@@ -82,15 +83,17 @@ lockfile first. [Bun lockfile documentation](https://bun.com/docs/pm/lockfile)
 For generic Git resolutions, the CLI reads the package manifest at the full
 locked commit. For GitHub archive resolutions with integrity, it verifies the
 compressed REST tarball and reads its commit and root package manifest.
-Legacy GitHub locks with short pins need a full commit in the selected
-workspace's dependency declaration for the same repository and prefix. An
+Short GitHub pins without archive integrity need a full commit in the selected
+project's dependency declaration for the same repository and prefix. An
 override can invalidate that declaration as evidence. To update an unverifiable
 lock, declare the full commit or regenerate the lock with a Bun version that
 records GitHub archive integrity.
 
 If the matching installed package exposes the mapped skill at `SKILL.md`,
-`skills/*/SKILL.md`, or `dist/skills/*/SKILL.md`, remove that mapping and use
-Vercel's `npx skills sync` to install the bundled skill.
+`skills/*/SKILL.md`, or `dist/skills/*/SKILL.md`, remove the mapping. To switch
+to Vercel's `npx skills sync` with a `node_modules` install, remove the
+vendored copy and its `skills-lock.json` entry first. For dependencies declared
+in workspaces, run `npx skills sync --recursive`.
 
 ## Development
 
@@ -127,6 +130,14 @@ current Node 22, 24, and 26 releases on Linux, macOS, and native Windows.
 Consumer fixtures use pnpm 10.34.9, npm 10.9.3, Yarn Classic 1.22.22,
 Yarn 4.19.0 with both linkers, and Bun 1.4.4.
 
-After CI succeeds, the release workflow publishes the same tarball. See
-[Releasing](.github/releasing.md) for the first npm publish and trusted
-publishing setup.
+### Publishing
+
+After Release Please creates a tag, run **Release to npm** on that tag. For
+example, run `gh workflow run release.yml --ref v1.0.1`. The workflow publishes
+the tested tarball after CI passes for versions after the manual `1.0.0`
+bootstrap.
+
+In npm's trusted publisher settings, select GitHub Actions. Set the owner to
+`ChristopheCVB`, repository to `dependencies-skills`, and workflow filename
+to `release.yml`. Leave the environment blank and allow direct `npm publish`.
+[npm trusted publishing setup](https://docs.npmjs.com/trusted-publishers/)
