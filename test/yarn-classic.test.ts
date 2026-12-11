@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { fixtureTimeout } from './fixture-timeout.js'
 import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
 const yarnCli = createRequire(import.meta.url).resolve('yarn/bin/yarn.js')
@@ -87,7 +88,7 @@ beforeAll(() => {
   git('add', '.')
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Update the guide')
   newerCommit = git('rev-parse', 'HEAD')
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 afterAll(() => rmSync(temporary, { recursive: true, force: true }))
 
@@ -213,7 +214,7 @@ it('checks and syncs Classic workspace registry skills from grouped and distinct
   expect(wrongFormat.status, wrongFormat.output).toBe(2)
   expect(wrongFormat.output).toContain('Yarn lockfile format does not match')
   expect(snapshot(root)).toEqual(beforeWrongFormat)
-}, 120_000)
+}, fixtureTimeout(120_000))
 
 it('syncs the exact Classic Git commit even after the requested branch moves', () => {
   const root = join(temporary, 'Yarn Classic Git consumer')
@@ -311,4 +312,4 @@ it('syncs the exact Classic Git commit even after the requested branch moves', (
     expect(check.output).toContain(`does not match locked Git commit ${expected}`)
     expect(snapshot(root)).toEqual(beforeStale)
   }
-}, 120_000)
+}, fixtureTimeout(120_000))

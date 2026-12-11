@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { list } from 'tar'
 import { afterAll, beforeAll, expect, inject, it } from 'vitest'
+import { fixtureTimeout } from './fixture-timeout.js'
 import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
 const repository = fileURLToPath(new URL('../', import.meta.url))
@@ -324,7 +325,7 @@ it.skipIf(sourceOnly)('runs help, version, check, sync, and recheck from the pac
   expect(readFileSync(vendored, 'utf8')).toBe('Locally modified')
   expect(readFileSync(sharedLock, 'utf8')).toBe(afterSync)
   expect(readFileSync(join(otherSkill, 'SKILL.md'), 'utf8')).toBe('Independent skill')
-}, 120_000)
+}, fixtureTimeout(120_000))
 
 it('preserves an existing version 1 lock and unrelated entries when syncing', () => {
   const { root } = manualConsumer('legacy-lock')
@@ -343,7 +344,7 @@ it('preserves an existing version 1 lock and unrelated entries when syncing', ()
   })
   const recheck = command(root, ['check'])
   expect(recheck.status, recheck.output).toBe(0)
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('uses the project document after a pnpm bootstrap lockfile document', () => {
   const { root } = manualConsumer('bootstrap-lock')
@@ -610,7 +611,7 @@ it.skipIf(sourceOnly)('vendors the exact generic Git commit through the packed C
   expect(shortened.output).toMatch(/unverifiable Git resolution.*full Git commit pin/i)
   expect(readFileSync(sharedLock, 'utf8')).toBe(separateLock)
   expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(skillDocument)
-}, 120_000)
+}, fixtureTimeout(120_000))
 
 it('uses the pinned manifest behind a GitHub archive and rejects competing workspace pins', () => {
   const skill = join(githubUpstream, 'skills/ui-guide/SKILL.md')
@@ -692,4 +693,4 @@ packages:
   expect(readFileSync(join(root, 'skills-lock.json'), 'utf8')).toBe(lockContents)
   expect(readFileSync(lockPath, 'utf8')).toBe(lock)
   expect(existsSync(join(root, 'node_modules'))).toBe(false)
-}, 30_000)
+}, fixtureTimeout(30_000))

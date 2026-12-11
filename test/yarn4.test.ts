@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { fixtureTimeout } from './fixture-timeout.js'
 import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
 const yarnCli = createRequire(import.meta.url).resolve('@yarnpkg/cli-dist/bin/yarn.js')
@@ -93,7 +94,7 @@ beforeAll(() => {
   git('add', '.')
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Update the guide')
   newerCommit = git('rev-parse', 'HEAD')
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 afterAll(() => rmSync(temporary, { recursive: true, force: true }))
 
@@ -165,7 +166,7 @@ it.each(['node-modules', 'pnp'])('checks and syncs Yarn workspace skills with th
     expect(recheck.status, recheck.output).toBe(0)
     expect(snapshot(root)).toEqual(after)
   }
-}, 120_000)
+}, fixtureTimeout(120_000))
 
 it.each(['node-modules', 'pnp'])('syncs the locked Yarn Git commit with the %s linker', (linker) => {
   const root = join(temporary, `Yarn ${linker} Git consumer`)
@@ -226,4 +227,4 @@ it.each(['node-modules', 'pnp'])('syncs the locked Yarn Git commit with the %s l
   expect(stale.status, stale.output).toBe(2)
   expect(stale.output).toContain(`does not match locked Git commit ${newerCommit}`)
   expect(snapshot(root)).toEqual(staleBefore)
-}, 120_000)
+}, fixtureTimeout(120_000))

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { fixtureTimeout } from './fixture-timeout.js'
 import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-bun-test-'))
@@ -103,7 +104,7 @@ beforeAll(() => {
     commits.set(version, git('rev-parse', 'HEAD'))
     git('tag', `v${version}`)
   }
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 afterAll(() => rmSync(temporary, { recursive: true, force: true }))
 
@@ -141,7 +142,7 @@ it.each(['hoisted', 'isolated'])('checks and syncs Bun workspace skills with the
     expect(recheck.status, recheck.output).toBe(0)
     expect(snapshot(root)).toEqual(after)
   }
-}, 120_000)
+}, fixtureTimeout(120_000))
 
 it('reports an omitted nested optional dependency when a different root version is installed', () => {
   const { root, nested } = consumer('Bun omitted optional consumer')
@@ -151,7 +152,7 @@ it('reports an omitted nested optional dependency when a different root version 
   const omitted = cli(root, 'check')
   expect(omitted.status, omitted.output).toBe(1)
   expect(omitted.output).toContain(`Optional dependency ${dependency}@6.0.0 is omitted`)
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('reports conflicting versions before inspecting installed dependencies', () => {
   const { root, nested } = consumer('Bun conflicting consumer')
@@ -161,7 +162,7 @@ it('reports conflicting versions before inspecting installed dependencies', () =
   const conflict = cli(root, 'check')
   expect(conflict.status, conflict.output).toBe(2)
   expect(conflict.output).toContain(`Conflicting versions of ${dependency}: fixture-root at 7.0.0, @example/nested at 6.0.0`)
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('applies bundled-skill detection to the matching installed Bun package', () => {
   const { root, nested } = consumer('Bun bundled consumer')
@@ -179,7 +180,7 @@ it('applies bundled-skill detection to the matching installed Bun package', () =
   expect(bundled.status, bundled.output).toBe(2)
   expect(bundled.output).toContain(`${dependency}@6.0.0 in @example/nested already ships ${skill}`)
   expect(bundled.output).toContain('npx skills sync')
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('reports unsupported Bun lockfile formats', () => {
   const root = join(temporary, 'Bun unsupported lockfile consumer')
@@ -197,7 +198,7 @@ it('reports unsupported Bun lockfile formats', () => {
   const unsupported = cli(root, 'check')
   expect(unsupported.status, unsupported.output).toBe(2)
   expect(unsupported.output).toContain('Unsupported Bun lockfile format. Expected bun.lock version')
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('vendors the exact generic Bun Git lock after the declared tag moves', () => {
   const root = join(temporary, 'Bun generic Git consumer')
@@ -257,7 +258,7 @@ it('vendors the exact generic Bun Git lock after the declared tag moves', () => 
   expect(wrongCommit.status, wrongCommit.output).toBe(2)
   expect(wrongCommit.output).toContain('Reinstall dependencies from the lockfile')
   expect(snapshot(root)).toEqual(stale)
-}, 60_000)
+}, fixtureTimeout(60_000))
 
 function archiveFixture(name: string) {
   const root = join(temporary, name)
@@ -381,7 +382,7 @@ it('verifies a Bun GitHub archive and vendors from its exact commit', () => {
   expect(staleVersion.status, staleVersion.output).toBe(2)
   expect(staleVersion.output).toContain('expected @example/math@2.0.0. Reinstall dependencies from the lockfile')
   expect(snapshot(root)).toEqual(stale)
-}, 60_000)
+}, fixtureTimeout(60_000))
 
 it('requires independent matching full pins for short digestless Bun GitHub locks', () => {
   const { root, commit, writeLock, command } = archiveFixture('Bun GitHub legacy consumer')
@@ -407,4 +408,4 @@ it('requires independent matching full pins for short digestless Bun GitHub lock
     expect(unresolved.status, unresolved.output).toBe(2)
     expect(unresolved.output).toContain('Supply a full Git commit pin or regenerate bun.lock')
   }
-}, 60_000)
+}, fixtureTimeout(60_000))

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { fixtureTimeout } from './fixture-timeout.js'
 import { runFixtureCommand, runPackedCli } from './packed-cli.js'
 
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-npm-test-'))
@@ -90,7 +91,7 @@ beforeAll(() => {
     commits.set(version, git('rev-parse', 'HEAD'))
     git('tag', `v${version}`)
   }
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 afterAll(() => rmSync(temporary, { recursive: true, force: true }))
 
@@ -129,7 +130,7 @@ it.each([2, 3])('checks and syncs root, hoisted and nested npm dependencies with
     expect(recheck.status, recheck.output).toBe(0)
     expect(snapshot(root)).toEqual(after)
   }
-}, 120_000)
+}, fixtureTimeout(120_000))
 
 it.each([2, 3])('syncs the exact Git commit from npm lockfile v%s after the upstream branch moves', (lockVersion) => {
   const root = join(temporary, `npm Git consumer v${lockVersion}`)
@@ -198,7 +199,7 @@ it.each([2, 3])('syncs the exact Git commit from npm lockfile v%s after the upst
   const stale = gitCli('check')
   expect(stale.status, stale.output).toBe(2)
   expect(stale.output).toContain(`does not match locked Git commit ${laterPin}`)
-}, 120_000)
+}, fixtureTimeout(120_000))
 
 it('reports locked workspace conflicts before checking the physical install', () => {
   const { root, nested } = workspaceConsumer('npm conflicting versions consumer', 3)
@@ -214,7 +215,7 @@ it('reports locked workspace conflicts before checking the physical install', ()
   expect(missing.status, missing.output).toBe(2)
   expect(missing.output).toContain(`Missing installed dependency ${dependency}@6.0.0`)
   expect(missing.output).toContain('Reinstall dependencies from the lockfile.')
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('checks bundled skills in the installed package selected by the npm lock', () => {
   const { root, nested } = workspaceConsumer('npm installed package consumer', 3)
@@ -242,7 +243,7 @@ it('checks bundled skills in the installed package selected by the npm lock', ()
   expect(mismatch.status, mismatch.output).toBe(2)
   expect(mismatch.output).toContain('is is-number@7.0.0; expected is-number@6.0.0')
   expect(mismatch.output).toContain('Reinstall dependencies from the lockfile.')
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('prefers npm shrinkwrap and follows manager selection precedence', () => {
   const { root } = workspaceConsumer('npm shrinkwrap consumer', 3)
@@ -277,7 +278,7 @@ it('prefers npm shrinkwrap and follows manager selection precedence', () => {
   const unsupported = cli(root, 'check')
   expect(unsupported.status, unsupported.output).toBe(2)
   expect(unsupported.output).toContain('Unsupported npm lockfile format. Expected lockfileVersion 2 or 3 with a packages object.')
-}, 30_000)
+}, fixtureTimeout(30_000))
 
 it('reports a locked optional dependency omitted from the npm install', () => {
   const { root } = workspaceConsumer('npm omitted optional consumer', 3, true)
@@ -287,4 +288,4 @@ it('reports a locked optional dependency omitted from the npm install', () => {
   expect(omitted.status, omitted.output).toBe(1)
   expect(omitted.output).toContain(`Optional dependency ${dependency}@6.0.0 is omitted in @example/nested.`)
   expect(snapshot(root)).toEqual(before)
-}, 30_000)
+}, fixtureTimeout(30_000))
