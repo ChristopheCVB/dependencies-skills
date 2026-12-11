@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "target": "ESNext",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true
+  },
+  "include": ["*.mts"]
+}

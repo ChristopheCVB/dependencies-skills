@@ -1,12 +1,7 @@
 # Dependency skills
 
-Keep vendored agent skills aligned with packages in a pnpm lockfile. The CLI
-writes files to `.agents/skills/` and records provenance in `skills-lock.json`.
+Keep vendored agent skills aligned with packages in a pnpm lockfile.
 
-Run Node with TypeScript stripping and pnpm from the consumer workspace root.
-Pass a configuration like [the example](examples/dependencies-skills.json).
-
-```sh
-node /path/to/scripts/skills.mts check --config ./dependencies-skills.json
-node /path/to/scripts/skills.mts sync --config ./dependencies-skills.json
-```
+- [CLI usage and development](scripts/dependencies-skills/README.md)
+- [Example configuration](examples/dependencies-skills.json)
+- [MIT license](LICENSE)

@@ -1,19 +1,41 @@
-import { execFileSync, spawnSync, type StdioOptions } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, globSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { defineCommand, runMain } from 'citty'
+import { createConsola } from 'consola'
+import { getSupportedAgents, type AgentInfo } from 'skills'
 
-type Mapping = { dependency: string; name: string; source: string; gitTag?: string }
-type Config = { projects: string[]; mappings: Mapping[] }
-type TagCandidate = { name: string; commit?: string }
+interface Mapping {
+  dependency: string
+  name: string
+  source: string
+  gitTag?: string
+}
+interface Config {
+  projects: string[]
+  mappings: Mapping[]
+  agent: AgentInfo
+}
+interface TagCandidate {
+  name: string
+  commit?: string
+}
 type SkillPair = Mapping & { tags: TagCandidate[] }
 type ResolvedSkill = SkillPair & { tag: string; commit: string }
-type SkillLock = {
+interface SkillLock {
   skills?: Record<string, { source: string; ref?: string; commit?: string; computedHash?: string }>
 }
-type InstalledSkill = { name: string; status: string }
-type DependencyVersion = { version: string; resolved?: string }
+interface InstalledSkill {
+  name: string
+  status: string
+}
+interface DependencyVersion {
+  version: string
+  resolved?: string
+}
 type DependencyVersions = Record<string, DependencyVersion>
-type WorkspacePackage = {
+interface WorkspacePackage {
   name: string
   path: string
   dependencies?: DependencyVersions
@@ -21,9 +43,11 @@ type WorkspacePackage = {
   optionalDependencies?: DependencyVersions
 }
 
+const logger = createConsola().withTag('dependencies-skills')
 const root = process.cwd()
 const lockfile = 'skills-lock.json'
 const skillsDirectory = '.agents/skills'
+const skillsCli = fileURLToPath(import.meta.resolve('skills/bin/cli.mjs'))
 const fullCommit = /^[a-f0-9]{40}$/
 const packageVersion = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i
 
@@ -39,6 +63,10 @@ function readConfig(path: string): Config {
       !Array.isArray(config.mappings) || !config.mappings.length) {
     throw new Error('Expected nonempty projects and mappings arrays in the skills config')
   }
+  const agentId = config.agent === undefined ? 'universal' : config.agent
+  const agent = getSupportedAgents().find(({ id }) => id === agentId)
+  if (!agent) throw new Error('Expected a supported Skills agent ID in the agent field')
+
   const names = new Set<string>()
   const mappings = config.mappings.map((mapping: unknown) => {
     if (!isRecord(mapping)) throw new Error('Expected a skill mapping object')
@@ -55,7 +83,7 @@ function readConfig(path: string): Config {
     names.add(name)
     return { dependency, name, source, gitTag }
   })
-  return { projects: config.projects, mappings }
+  return { projects: config.projects, mappings, agent }
 }
 
 function readProjects(config: Config) {
@@ -168,12 +196,12 @@ function resolveUpstream(pair: SkillPair): ResolvedSkill {
   throw new Error(`No matching Git tag for ${pair.name} in ${pair.source} (tried ${[...new Set(pair.tags.map(({ name }) => name))].join(', ')})`)
 }
 
-function runSkills(args: string[], cwd = root, stdio: StdioOptions = ['ignore', 'pipe', 'inherit']) {
-  return execFileSync('npx', ['--yes', 'skills@1.10.1', ...args, '--no-config'], {
+function runSkills(args: string[], cwd = root) {
+  return execFileSync(process.execPath, [skillsCli, ...args, '--no-config'], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, DO_NOT_TRACK: '1' },
-    stdio,
+    stdio: ['ignore', 'pipe', 'inherit'],
   })
 }
 
@@ -193,15 +221,20 @@ function readLock() {
   return existsSync(join(root, lockfile)) ? readFileSync(join(root, lockfile), 'utf8') : undefined
 }
 
-function sync(pairs: ResolvedSkill[], originalLock: string | undefined) {
+function sync(pairs: ResolvedSkill[], originalLock: string | undefined, agent: AgentInfo) {
   // Stage all downloads before replacing any installed skill or the shared lockfile.
   const staging = mkdtempSync(join(root, '.skills-sync-'))
   const replaced: { target: string; backup: string; hadSkill: boolean }[] = []
   let canCleanStaging = true
   try {
     if (originalLock !== undefined) writeFileSync(join(staging, lockfile), originalLock)
-    for (const { name, source, commit } of pairs) {
-      runSkills(['add', `${source}@${commit}`, '--skill', name, '--agent', 'codex', '--yes'], staging, 'inherit')
+    const stagedSkills = join(staging, skillsDirectory)
+    const agentSkills = join(staging, agent.projectSkillsDir)
+    if (agentSkills !== stagedSkills) mkdirSync(stagedSkills, { recursive: true })
+    for (const { name, source, tag, commit } of pairs) {
+      logger.info(`Installing ${name} from ${source} at ${tag} for ${agent.id}`)
+      runSkills(['add', `${source}@${commit}`, '--skill', name, '--agent', agent.id, '--yes', '--quiet'], staging)
+      if (agentSkills !== stagedSkills) renameSync(join(agentSkills, name), join(stagedSkills, name))
     }
 
     const stagedLock: SkillLock = JSON.parse(readFileSync(join(staging, lockfile), 'utf8'))
@@ -219,7 +252,7 @@ function sync(pairs: ResolvedSkill[], originalLock: string | undefined) {
       throw new Error(`Could not install ${drift.map(({ name, tags }) => `${name} at ${tags[0].name}`).join(', ')}`)
     }
     if (readLock() !== originalLock) {
-      throw new Error('skills-lock.json changed during sync. Run pnpm skills:sync again.')
+      throw new Error('skills-lock.json changed during sync. Rerun sync with the same config.')
     }
 
     writeFileSync(join(staging, lockfile), `${JSON.stringify(stagedLock, null, 2)}\n`)
@@ -231,7 +264,7 @@ function sync(pairs: ResolvedSkill[], originalLock: string | undefined) {
       const hadSkill = lstatSync(target, { throwIfNoEntry: false }) !== undefined
       if (hadSkill) renameSync(target, backup)
       replaced.push({ target, backup, hadSkill })
-      renameSync(join(staging, skillsDirectory, name), target)
+      renameSync(join(stagedSkills, name), target)
     }
     renameSync(join(staging, lockfile), join(root, lockfile))
   } catch (error) {
@@ -242,8 +275,12 @@ function sync(pairs: ResolvedSkill[], originalLock: string | undefined) {
       }
     } catch (rollbackError) {
       canCleanStaging = false
-      console.error(rollbackError)
-      throw new Error(`Could not restore the skill files. Backups are in ${staging}`, { cause: error })
+      logger.error(rollbackError)
+      throw new AggregateError(
+        [error, rollbackError],
+        `Could not restore the skill files. Backups are in ${staging}`,
+        { cause: rollbackError },
+      )
     }
     throw error
   } finally {
@@ -251,26 +288,65 @@ function sync(pairs: ResolvedSkill[], originalLock: string | undefined) {
   }
 }
 
-try {
-  const [mode, configFlag, path, ...extra] = process.argv.slice(2)
-  if ((mode !== 'check' && mode !== 'sync') || configFlag !== '--config' || !path || extra.length) {
-    throw new Error('Usage: node skills.mts <check|sync> --config <file>')
-  }
+function run(mode: 'check' | 'sync', path: string) {
   if (!existsSync(join(root, 'pnpm-lock.yaml'))) throw new Error('Run from the pnpm workspace root')
-  const pairs = resolvePairs(readConfig(path))
+  logger.start(mode === 'check' ? `Checking skills using ${path}` : `Syncing skills using ${path}`)
+  const config = readConfig(path)
+  const pairs = resolvePairs(config)
+  logger.info(`Comparing ${pairs.length} mapped skills with the pnpm lockfile`)
   const originalLock = readLock()
   const drift = findDrift(pairs, root, JSON.parse(originalLock ?? '{}'))
 
   if (drift.length && mode === 'check') {
     for (const { dependency, name, source, tags } of drift) {
-      console.error(`${name} for ${dependency} is out of sync with ${source} (${tags.map(({ name }) => name).join(', ')})`)
+      logger.warn(`${name} for ${dependency} is out of sync with ${source} (${tags.map(({ name }) => name).join(', ')})`)
     }
     throw new Error('Run sync with the same config and commit the skill files and skills-lock.json.')
   }
-  if (drift.length) sync(drift.map(resolveUpstream), originalLock)
+  if (drift.length) sync(drift.map(resolveUpstream), originalLock, config.agent)
   const lock: SkillLock = JSON.parse(readLock() ?? '{}')
-  console.log(`Skills match the pnpm lockfile (${pairs.map(({ name }) => `${name}@${lock.skills?.[name]?.ref}`).join(', ')})`)
-} catch (error) {
-  console.error(error instanceof Error ? error.message : error)
-  process.exitCode = 1
+  logger.success(`Skills match the pnpm lockfile (${pairs.map(({ name }) => `${name}@${lock.skills?.[name]?.ref}`).join(', ')})`)
 }
+
+function defineSkillsCommand(mode: 'check' | 'sync', description: string) {
+  return defineCommand({
+    meta: { name: mode, description },
+    args: {
+      config: {
+        type: 'string',
+        description: 'Path to the skills config relative to the workspace root, or an absolute path',
+        required: true,
+      },
+    },
+    run({ args, rawArgs }) {
+      try {
+        const [option] = rawArgs
+        const hasConfigOption = option === '--config' ? rawArgs.length === 2 :
+          option?.startsWith('--config=') && rawArgs.length === 1
+        if (!hasConfigOption || typeof args.config !== 'string' || !args.config.trim()) {
+          throw new Error('Pass --config <file> once. Use --help for usage.')
+        }
+        run(mode, args.config)
+      } catch (error) {
+        logger.error(error instanceof Error ? error.message : error)
+        process.exitCode = 1
+      }
+    },
+  })
+}
+
+const main = defineCommand({
+  meta: {
+    name: `node ${relative(root, import.meta.filename)}`,
+    description: 'Keep vendored skills aligned with the pnpm lockfile',
+  },
+  setup({ rawArgs }) {
+    if (rawArgs[0]?.startsWith('-')) throw new Error('Specify check or sync before its options')
+  },
+  subCommands: {
+    check: defineSkillsCommand('check', 'Check whether vendored skills match the locked dependency versions'),
+    sync: defineSkillsCommand('sync', 'Update vendored skills to match the locked dependency versions'),
+  },
+})
+
+await runMain(main)
