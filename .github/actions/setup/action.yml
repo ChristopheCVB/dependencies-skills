@@ -25,6 +25,6 @@ runs:
       id: mise
       uses: jdx/mise-action@v5.5.0
       with:
-        cache_key_prefix: mise-v1-node-${{ inputs.node || 'default' }}
+        cache_key_prefix: mise-v1-node-${{ inputs.node || 'default' }}-${{ hashFiles('package.json') }}
     - run: pnpm install --frozen-lockfile
       shell: bash
