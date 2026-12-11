@@ -5,12 +5,11 @@ import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { isRecord } from './config.js'
 import { lockedGit, readLockedGitManifest } from './git.js'
-import type { DirectDependency, InstalledPackage, LockedDependency, ManagerAdapter, Project } from './project.js'
+import { exactPackageVersion, type DirectDependency, type InstalledPackage, type LockedDependency, type ManagerAdapter, type Project } from './project.js'
 import { gitRepository } from './repository.js'
 
 const supportedVersions = [8, 9, 10]
 const resolutionPattern = /^(?:(?<issuer>(?:@[^/@]+\/)?[^/@]+)(?:@(?<issuerReference>[^/]+))?\/)?(?<name>(?:@[^/@]+\/)?[^/@]+)(?:@(?<request>[^/]+))?$/
-const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i
 
 function parseLocator(locator: string) {
   const separator = locator.indexOf('@', 1)
@@ -31,7 +30,7 @@ function resolvePackage(entry: Record<string, unknown>, project: Project, depend
   const { packageName, reference } = locator
   if (reference.startsWith('npm:')) {
     const version = reference.slice(4).split('::', 1)[0]
-    if (!versionPattern.test(version) || entry.version !== version) throw unsupported()
+    if (!exactPackageVersion.test(version) || entry.version !== version) throw unsupported()
     return { packageName, version }
   }
 
@@ -45,7 +44,7 @@ function resolvePackage(entry: Record<string, unknown>, project: Project, depend
   if (!git) {
     throw new Error(`Unverifiable Git resolution for ${dependency.name} in ${project.name}. Regenerate yarn.lock with a full Git commit pin.`)
   }
-  if (typeof entry.version === 'string' && versionPattern.test(entry.version)) return { git, packageName, version: entry.version }
+  if (typeof entry.version === 'string' && exactPackageVersion.test(entry.version)) return { git, packageName, version: entry.version }
 
   if (parameters.has('workspace')) {
     throw new Error(`Missing locked package version for ${dependency.name} in ${project.name}. Regenerate yarn.lock with yarn install.`)

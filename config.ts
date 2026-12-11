@@ -7,7 +7,7 @@ import { gitRepository } from './repository.js'
 const invalidSource = 'Expected a Git URL or GitHub owner/repo'
 const invalidAgent = 'Expected a supported Skills agent ID'
 
-const mappingSchema = z.object({
+const mappingSchema = z.strictObject({
   dependency: z.string()
     .regex(/^(?:@[\w-][\w.-]*\/)?[\w][\w.-]*$/, 'Expected a direct dependency name'),
   name: z.string()
@@ -25,7 +25,7 @@ const mappingSchema = z.object({
     .optional(),
 })
 
-const configSchema = z.object({
+const configSchema = z.strictObject({
   projects: z.array(z.string().refine((project) => project.trim().length > 0, 'Expected a nonblank project selector'))
     .nonempty('Expected at least one project'),
   mappings: z.array(mappingSchema).nonempty('Expected at least one skill mapping').superRefine((mappings, ctx) => {

@@ -281,11 +281,42 @@ it('syncs the exact Classic Git commit even after the requested branch moves', (
   expect(conflict.output).toContain(`Conflicting Git resolutions of ${gitDependency}: fixture-root at ${source}#${newerCommit}, @example/member at ${source}#${commit}`)
   expect(snapshot(root)).toEqual(beforeConflict)
 
-  configure(root, ['@example/member'], { dependency: gitDependency, name: skill })
-  writeFileSync(lock, originalLock.replace(`#${commit}`, `#${newerCommit}`))
-  const beforeStale = snapshot(root)
-  const stale = cli(root, 'check')
-  expect(stale.status, stale.output).toBe(2)
-  expect(stale.output).toContain(`does not match locked Git commit ${newerCommit}`)
-  expect(snapshot(root)).toEqual(beforeStale)
+  const docs = join(temporary, 'Separate skills repository')
+  const docsSource = pathToFileURL(docs).href
+  const docsGit = (...args: string[]) => execFileSync('git', args, { cwd: docs, encoding: 'utf8' }).trim()
+  mkdirSync(join(docs, 'skills', skill), { recursive: true })
+  docsGit('init', '-q')
+  const docsDocument = document('7.0.0 from the separate repository')
+  writeFileSync(join(docs, 'skills', skill, 'SKILL.md'), docsDocument)
+  docsGit('add', '.')
+  docsGit('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add separate guide')
+  docsGit('tag', 'v7.0.0')
+
+  configure(root, ['.', '@example/member'], { dependency: gitDependency, name: skill, source: docsSource })
+  const separate = cli(root, 'sync')
+  expect(separate.status, separate.output).toBe(0)
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(docsDocument)
+  expect(JSON.parse(readFileSync(sharedLock, 'utf8')).skills[skill]).toMatchObject({
+    source: docsSource,
+    ref: 'v7.0.0',
+    commit: docsGit('rev-parse', 'HEAD'),
+  })
+  expect(readFileSync(lock, 'utf8')).toBe(originalLock)
+
+  const statePath = join(root, 'node_modules/.yarn-integrity')
+  const originalState = readFileSync(statePath, 'utf8')
+  for (const [specifier, expected, stale] of [
+    [`git+${source}#${newerCommit}`, newerCommit, commit],
+    [declaration, commit, newerCommit],
+  ]) {
+    const state = JSON.parse(originalState)
+    const descriptor = `${gitDependency}@${specifier}`
+    state.lockfileEntries[descriptor] = state.lockfileEntries[descriptor].replace(`#${expected}`, `#${stale}`)
+    writeJson(statePath, state)
+    const beforeStale = snapshot(root)
+    const check = cli(root, 'check')
+    expect(check.status, check.output).toBe(2)
+    expect(check.output).toContain(`does not match locked Git commit ${expected}`)
+    expect(snapshot(root)).toEqual(beforeStale)
+  }
 }, 120_000)

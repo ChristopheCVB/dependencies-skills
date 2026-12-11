@@ -11,6 +11,7 @@ export interface Project {
 }
 
 const groups = ['optionalDependencies', 'dependencies', 'devDependencies'] as const
+export const exactPackageVersion = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i
 
 export interface DirectDependency {
   name: string

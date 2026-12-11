@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
 import { isRecord } from './config.js'
-import { fullCommit, gitRepository, type GitRepository } from './repository.js'
+import { fullCommit, githubArchive, gitRepository, type GitRepository } from './repository.js'
 
 export interface LockedGit {
   repository: GitRepository
@@ -13,6 +13,11 @@ export interface LockedGit {
 export function lockedGit(locator: string, commit: string): LockedGit | undefined {
   const repository = gitRepository(locator)
   if (repository && fullCommit.test(commit)) return { repository, commit: commit.toLowerCase() }
+}
+
+export function gitPinFromResolution(resolved: string): LockedGit | undefined {
+  const [locator, commit, extra] = resolved.split('#')
+  return githubArchive(resolved) ?? (commit && extra === undefined ? lockedGit(locator, commit) : undefined)
 }
 
 function git(cwd: string, args: string[]) {

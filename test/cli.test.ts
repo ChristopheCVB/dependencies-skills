@@ -17,6 +17,7 @@ const genericSource = 'https://git.example.test:8443/Team/Example'
 const gitUpstream = join(temporary, 'Git upstream')
 const githubUpstream = join(temporary, 'GitHub upstream')
 const skillDocument = '---\nname: ui-guide\ndescription: Example UI guide\n---\n\nRead me.\n'
+const eveSkillDocument = skillDocument.replace('---\n\nRead me.', 'allowed-tools: Bash\n---\n\nRead me.')
 const env = {
   ...process.env,
   GIT_CONFIG_COUNT: '4',
@@ -90,6 +91,10 @@ beforeAll(() => {
   git('tag', 'v1.0.0')
   git('tag', '7.0.0')
   git('tag', 'release/1.0.0')
+  writeFileSync(join(upstream, 'skills/ui-guide/SKILL.md'), eveSkillDocument)
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add allowed tools')
+  git('tag', 'with-tools/1.0.0')
 })
 afterAll(() => rmSync(temporary, { recursive: true, force: true }))
 
@@ -104,6 +109,79 @@ it('reports read-only drift for the root registry dependency', () => {
   expect(drift.status).toBe(1)
   expect(existsSync(join(root, '.agents'))).toBe(false)
   expect(readFileSync(lock, 'utf8')).toBe(original)
+})
+
+it('preserves canonical skill content and provenance when staging for Eve', () => {
+  const { root } = manualConsumer('eve-agent')
+  writeJson(join(root, configName), {
+    projects: ['.'],
+    mappings: [{ dependency: 'example-ui', name: 'ui-guide', source, gitTag: 'with-tools/{version}' }],
+    agent: 'eve',
+  })
+
+  const sync = command(root, ['sync'])
+  expect(sync.status, sync.output).toBe(0)
+  const vendored = join(root, '.agents/skills/ui-guide/SKILL.md')
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(eveSkillDocument)
+  expect(existsSync(join(root, 'agent'))).toBe(false)
+  const lock = join(root, 'skills-lock.json')
+  const original = readFileSync(lock, 'utf8')
+  expect(JSON.parse(original).skills['ui-guide']).toMatchObject({
+    source,
+    ref: 'with-tools/1.0.0',
+    commit: git('rev-parse', 'with-tools/1.0.0'),
+  })
+  const check = command(root, ['check'])
+  expect(check.status, check.output).toBe(0)
+  expect(readFileSync(lock, 'utf8')).toBe(original)
+})
+
+it.each([
+  ['agnt', { agnt: 'eve' }, {}],
+  ['gtiTag', {}, { gtiTag: 'release/{version}' }],
+])('rejects unknown configuration key %s', (key, config, mapping) => {
+  const { root } = manualConsumer(`invalid-${key}`)
+  writeJson(join(root, configName), {
+    projects: ['.'],
+    mappings: [{ dependency: 'example-ui', name: 'ui-guide', source, ...mapping }],
+    ...config,
+  })
+
+  const check = command(root, ['check'])
+  expect(check.status, check.output).toBe(2)
+  expect(check.output).toContain(`Unrecognized key: "${key}"`)
+})
+
+it.each(['npm', 'Yarn Classic'])('rejects direct HTTP tarball declarations in %s', (manager) => {
+  const { root } = manualConsumer(`tarball-${manager}`)
+  const url = 'https://downloads.example.test/example-ui-1.0.0.tgz'
+  const dependencies = { 'example-ui': url }
+  writeJson(join(root, 'package.json'), {
+    name: 'consumer',
+    packageManager: manager === 'npm' ? 'npm@10.9.3' : 'yarn@1.22.22',
+    dependencies,
+  })
+  if (manager === 'npm') {
+    writeJson(join(root, 'package-lock.json'), {
+      lockfileVersion: 3,
+      packages: {
+        '': { dependencies },
+        'node_modules/example-ui': { version: '1.0.0', resolved: url },
+      },
+    })
+  } else {
+    writeFileSync(join(root, 'yarn.lock'), `# yarn lockfile v1
+"example-ui@${url}":
+  version "1.0.0"
+  resolved "${url}#4789d8f6a582891e1216b57ad3b875b21ab2716a"
+`)
+  }
+
+  const sync = command(root, ['sync'])
+  expect(sync.status, sync.output).toBe(2)
+  expect(sync.output).toContain(`Unsupported direct HTTP tarball for example-ui in consumer (${manager})`)
+  expect(existsSync(join(root, 'skills-lock.json'))).toBe(false)
+  expect(existsSync(join(root, '.agents'))).toBe(false)
 })
 
 it('runs help, version, check, sync, and recheck from the packed CLI via npx', () => {
