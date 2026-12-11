@@ -3,25 +3,30 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createConsola } from 'consola'
 import type { AgentInfo } from 'skills'
 import { createBunAdapter } from './bun.js'
 import { runCli } from './cli.js'
 import { isRecord, readConfig, readJsonObject, selectManager, type Config, type Mapping } from './config.js'
+import { gitTagCommits, withPinnedGitRepository, type LockedGit } from './git.js'
 import { findBundledSkill, locateNodeModule } from './installed.js'
 import { createPnpmAdapter } from './pnpm.js'
 import { dependencyDeclaration, selectProjects, type ManagerAdapter } from './project.js'
+import { gitRepository, type GitRepository } from './repository.js'
 
-interface TagCandidate {
-  name: string
-  commit?: string
-}
-type SkillPair = Mapping & { tags: TagCandidate[] }
+type SkillPair = Omit<Mapping, 'source'> & { repository: GitRepository; tags: string[]; pin?: LockedGit }
 type ResolvedSkill = SkillPair & { tag: string; commit: string }
 interface SkillLock {
   version: 1 | 2
-  skills: Record<string, { source: string; ref?: string; commit?: string; computedHash?: string }>
+  skills: Record<string, {
+    source: string
+    sourceType?: string
+    sourceUrl?: string
+    ref?: string
+    commit?: string
+    computedHash?: string
+  }>
 }
 interface InstalledSkill {
   name: string
@@ -34,7 +39,6 @@ const root = process.cwd()
 const lockfile = 'skills-lock.json'
 const skillsDirectory = '.agents/skills'
 const skillsCli = fileURLToPath(import.meta.resolve('skills/bin/cli.mjs'))
-const fullCommit = /^[a-f0-9]{40}$/
 const packageVersion = /^\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i
 
 function isGitTag(tag: string) {
@@ -61,6 +65,17 @@ async function resolvePairs(config: Config, manifest: Record<string, unknown>, a
     }
     if (!packageVersion.test(version)) throw new Error(`${dependency} has an unsupported package version: ${version}`)
 
+    const pin = matches[0].locked.git
+    if (matches.some(({ locked }) => locked.git?.repository.identity !== pin?.repository.identity ||
+        locked.git?.commit !== pin?.commit)) {
+      const resolutions = matches.map(({ project, locked }) => `${project.name} at ${locked.git ?
+        `${locked.git.repository.source}#${locked.git.commit}` : `registry version ${locked.version}`}`)
+      throw new Error(`Conflicting Git resolutions of ${dependency}: ${resolutions.join(', ')}`)
+    }
+
+    const repository = mapping.source ?? pin?.repository
+    if (!repository) throw new Error(`A Git source is required for ${dependency} in the mapping for ${name}`)
+    const sameRepository = pin && pin.repository.identity === repository.identity
     for (const { project, declaration, locked } of matches) {
       const installedPath = adapter.locateInstalled ?
         adapter.locateInstalled(project, declaration) : locateNodeModule(project.path, dependency)
@@ -76,38 +91,36 @@ async function resolvePairs(config: Config, manifest: Record<string, unknown>, a
       if (installed.version !== version || installed.name !== (locked.packageName ?? dependency)) {
         throw new Error(`Installed package for ${dependency} in ${project.name} is ${String(installed.name)}@${String(installed.version)}; expected ${locked.packageName ?? dependency}@${version}. Reinstall dependencies from the lockfile.`)
       }
+      adapter.verifyInstalled?.(project, declaration, locked, installedPath)
       const bundled = findBundledSkill(installedPath, name)
       if (bundled) {
         throw new Error(`${dependency}@${version} in ${project.name} already ships ${name} at ${bundled}. Remove the mapping and use npx skills sync.`)
       }
     }
 
-    const tags = gitTag === undefined ? [`v${version}`, version] : [gitTag.replaceAll('{version}', version)]
+    const tags = gitTag === undefined ? sameRepository ? [] : [`v${version}`, version] : [gitTag.replaceAll('{version}', version)]
     for (const tag of tags) {
       if (!isGitTag(tag)) throw new Error(`Invalid Git tag for ${dependency}: ${tag}`)
     }
-    pairs.push({ ...mapping, tags: tags.map((tag) => ({ name: tag })) })
+    pairs.push({ ...mapping, repository, tags, pin: sameRepository ? pin : undefined })
   }
   return pairs
 }
 
 function resolveUpstream(pair: SkillPair): ResolvedSkill {
-  const refs = [...new Set(pair.tags.map(({ name }) => `refs/tags/${name}`))]
-  const output = execFileSync('git', [
-    'ls-remote', '--tags', `https://github.com/${pair.source}.git`,
-    ...refs.flatMap((ref) => [ref, `${ref}^{}`]),
-  ], { cwd: root, encoding: 'utf8' })
-  const commits = new Map(output.trim().split('\n').map((line) => {
-    const [commit, ref] = line.split('\t')
-    return [ref, commit]
-  }))
+  const { name, pin, repository, tags } = pair
+  if (pin && !tags.length) return { ...pair, tag: pin.commit, commit: pin.commit }
 
-  for (const { name, commit: lockedCommit } of pair.tags) {
-    const ref = `refs/tags/${name}`
-    const commit = commits.get(`${ref}^{}`) ?? commits.get(ref)
-    if (commit && fullCommit.test(commit) && (!lockedCommit || commit === lockedCommit)) return { ...pair, tag: name, commit }
+  const commits = gitTagCommits(repository, tags, root)
+  for (const tag of tags) {
+    const commit = commits.get(tag)
+    if (!commit) continue
+    if (pin && pin.commit !== commit) {
+      throw new Error(`Git tag ${tag} for ${name} points to ${commit}, expected locked commit ${pin.commit}`)
+    }
+    return { ...pair, tag, commit }
   }
-  throw new Error(`No matching Git tag for ${pair.name} in ${pair.source} (tried ${[...new Set(pair.tags.map(({ name }) => name))].join(', ')})`)
+  throw new Error(`No matching Git tag for ${name} in ${repository.source} (tried ${tags.join(', ')})`)
 }
 
 function runSkills(args: string[], cwd = root) {
@@ -121,9 +134,9 @@ function runSkills(args: string[], cwd = root) {
 
 function findDrift(pairs: ResolvedSkill[], cwd: string, lock: SkillLock) {
   const installed: InstalledSkill[] = JSON.parse(runSkills(['list', '--json'], cwd))
-  return pairs.filter(({ name, source, tag, commit }) => {
+  return pairs.filter(({ name, repository, tag, commit }) => {
     const entry = Object.hasOwn(lock.skills, name) ? lock.skills[name] : undefined
-    return typeof entry?.source !== 'string' || entry.source.toLowerCase() !== source.toLowerCase() ||
+    return typeof entry?.source !== 'string' || gitRepository(entry.source)?.identity !== repository.identity ||
       entry.ref !== tag ||
       entry.commit !== commit ||
       !/^[a-f0-9]{64}$/.test(entry.computedHash ?? '') ||
@@ -176,17 +189,27 @@ function sync(pairs: ResolvedSkill[], originalLock: string | undefined, agent: A
     const stagedSkills = join(staging, skillsDirectory)
     const agentSkills = join(staging, agent.projectSkillsDir)
     if (agentSkills !== stagedSkills) mkdirSync(stagedSkills, { recursive: true })
-    for (const { name, source, tag, commit } of pairs) {
-      logger.info(`Installing ${name} from ${source} at ${tag} for ${agent.id}`)
-      runSkills(['add', `${source}@${commit}`, '--skill', name, '--agent', agent.id, '--yes', '--quiet'], staging)
+    const stagedSources = new Map<string, string>()
+    for (const { name, repository, tag, commit } of pairs) {
+      logger.info(`Installing ${name} from ${repository.source} at ${tag} for ${agent.id}`)
+      withPinnedGitRepository({ repository, commit }, (directory) => {
+        const locator = pathToFileURL(directory).href
+        runSkills(['add', locator, '--skill', name, '--agent', agent.id, '--yes', '--quiet'], staging)
+        stagedSources.set(name, locator)
+      })
       if (agentSkills !== stagedSkills) renameSync(join(agentSkills, name), join(stagedSkills, name))
     }
 
     const stagedLock = parseLock(readFileSync(join(staging, lockfile), 'utf8'))
-    // Install the resolved commit so namespaced tags can't be parsed as skill selectors.
-    for (const { name, tag, commit } of pairs) {
+    for (const { name, repository, tag, commit } of pairs) {
       const entry = stagedLock.skills[name]
-      if (entry?.commit !== commit || entry.ref !== commit) throw new Error(`Could not install ${name} at ${tag}`)
+      if (entry?.commit !== commit || entry.ref !== undefined || entry.source !== stagedSources.get(name)) {
+        throw new Error(`Could not install ${name} at ${tag}`)
+      }
+      entry.source = repository.source
+      entry.sourceType = repository.github ? 'github' : 'git'
+      if (repository.github) delete entry.sourceUrl
+      else entry.sourceUrl = repository.source
       entry.ref = tag
     }
     writeFileSync(join(staging, lockfile), `${JSON.stringify(stagedLock, null, 2)}\n`)
@@ -266,8 +289,8 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
   const drift = findDrift(pairs, root, lock)
 
   if (drift.length && mode === 'check') {
-    for (const { dependency, name, source, tag } of drift) {
-      logger.warn(`${name} for ${dependency} is out of sync with ${source} (${tag})`)
+    for (const { dependency, name, repository, tag } of drift) {
+      logger.warn(`${name} for ${dependency} is out of sync with ${repository.source} (${tag})`)
     }
     logger.warn('Run sync with the same config and commit the skill files and skills-lock.json.')
     return 1
