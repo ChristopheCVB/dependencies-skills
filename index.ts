@@ -4,13 +4,14 @@ import { createHash } from 'node:crypto'
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { parseArgs } from 'node:util'
 import { createConsola } from 'consola'
 import type { AgentInfo } from 'skills'
 import { createBunAdapter } from './bun.js'
+import { runCli } from './cli.js'
 import { isRecord, readConfig, readJsonObject, selectManager, type Config, type Mapping } from './config.js'
 import { gitTagCommits, withPinnedGitRepository, type LockedGit } from './git.js'
 import { findBundledSkill, locateNodeModule } from './installed.js'
+import { createNpmAdapter } from './npm.js'
 import { createPnpmAdapter } from './pnpm.js'
 import { dependencyDeclaration, selectProjects, type ManagerAdapter } from './project.js'
 import { gitRepository, type GitRepository } from './repository.js'
@@ -280,8 +281,12 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
   const config = readConfig(configPath)
   const manifest = readJsonObject(join(root, 'package.json'))
   const { manager, path } = selectManager(root, manifest, managerOverride)
-  if (manager !== 'pnpm' && manager !== 'bun') throw new Error(`Unsupported package manager lockfile format for ${manager}`)
-  const adapter = manager === 'bun' ? createBunAdapter(path) : createPnpmAdapter(root, path)
+  const adapter = {
+    bun: () => createBunAdapter(path),
+    npm: () => createNpmAdapter(root, path),
+    pnpm: () => createPnpmAdapter(root, path),
+    yarn: () => { throw new Error('Unsupported package manager lockfile format for yarn') },
+  }[manager]()
   const pairs = (await resolvePairs(config, manifest, adapter)).map(resolveUpstream)
   logger.info(`Comparing ${pairs.length} mapped skills with the ${manager} lockfile`)
   const originalLock = readLock()
@@ -300,51 +305,8 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
   return 0
 }
 
-const usage = `Usage: dependencies-skills <check|sync> [--config <path>] [--package-manager <manager>]
-
-check    Report drift without changing the workspace
-sync     Update mapped skills and skills-lock.json
-
---config <path>               Config relative to the project root or an absolute path
-                              (default: dependencies-skills.json)
---package-manager <manager>   Override package manager selection
--h, --help                    Show usage
--v, --version                 Show the installed version`
-
-function main() {
-  const { values, positionals, tokens } = parseArgs({
-    options: {
-      config: { type: 'string' },
-      'package-manager': { type: 'string' },
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-    },
-    allowPositionals: true,
-    tokens: true,
-  })
-  const options = tokens.flatMap((token) => token.kind === 'option' ? [token.name] : [])
-  if (new Set(options).size !== options.length) throw new Error('Each option may be supplied once. Use --help for usage.')
-  const [mode] = positionals
-  if (positionals.length > 1 || (mode !== undefined && mode !== 'check' && mode !== 'sync')) {
-    throw new Error('Expected check or sync. Use --help for usage.')
-  }
-  if (values.help || (!mode && !options.length)) {
-    process.stdout.write(`${usage}\n`)
-    return 0
-  }
-  if (values.version && !mode && options.length === 1) {
-    const { version } = readJsonObject(fileURLToPath(new URL('../package.json', import.meta.url)))
-    process.stdout.write(`${String(version)}\n`)
-    return 0
-  }
-  if (!mode || values.version) throw new Error('Expected check or sync. Use --help for usage.')
-  const config = values.config ?? 'dependencies-skills.json'
-  if (!config.trim()) throw new Error('Expected a nonempty --config path.')
-  return run(mode, resolve(root, config), values['package-manager'])
-}
-
 try {
-  process.exitCode = await main()
+  process.exitCode = await runCli(process.argv.slice(2), root, run)
 } catch (error) {
   logger.error(error instanceof Error ? error.message : error)
   process.exitCode = 2

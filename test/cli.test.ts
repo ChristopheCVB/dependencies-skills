@@ -141,9 +141,14 @@ it('runs help, version, check, sync, and recheck from the packed CLI via npx', (
   const tarball = join(temporary, filename)
   const npx = (...args: string[]) => call(root, 'npx', ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args])
   const help = npx('--help')
+  const checkHelp = npx('check', '-h')
   const version = npx('--version')
   expect(help.status, help.output).toBe(0)
-  expect(help.stdout).toContain('dependencies-skills <check|sync>')
+  expect(help.stdout).toContain('check|sync')
+  expect(checkHelp.status, checkHelp.output).toBe(0)
+  expect(checkHelp.stdout).toContain('dependencies-skills check')
+  expect(checkHelp.stdout).toContain('--config')
+  expect(checkHelp.stdout).toContain('--package-manager')
   expect(version.status, version.output).toBe(0)
   expect(version.stdout.trim()).toBe('1.0.0')
 
@@ -258,7 +263,7 @@ packages:
     mappings: [{ dependency: 'example-ui', name: 'ui-guide', source, gitTag: 'release/{version}' }],
   }
   writeJson(join(root, 'alternate.json'), config)
-  const relative = command(root, ['check', '--config', './alternate.json'])
+  const relative = command(root, ['--config', './alternate.json', 'check'])
   expect(relative.status, relative.output).toBe(1)
   expect(relative.output).toContain('release/1.0.0')
 
@@ -268,6 +273,17 @@ packages:
   const wildcard = command(root, ['check', '--config', 'alternate.json'])
   expect(wildcard.status, wildcard.output).toBe(2)
   expect(wildcard.output).toContain('No project matches selector "packages/*"')
+})
+
+it.each([
+  { args: ['check', '--unknown'], message: 'Unknown option' },
+  { args: ['check', '--config'], message: 'argument missing' },
+  { args: ['check', '--config', 'first.json', '--config=second.json'], message: 'Each option may be supplied once' },
+  { args: ['check', 'sync'], message: 'Expected check or sync' },
+])('rejects invalid arguments $args with the usage exit code', ({ args, message }) => {
+  const result = command(temporary, args)
+  expect(result.status, result.output).toBe(2)
+  expect(result.output).toContain(message)
 })
 
 it('rejects conflicting locked versions and distinguishes missing from omitted installs', () => {
