@@ -1,4 +1,4 @@
-import spawn from 'cross-spawn'
+import { spawnSync } from 'cross-spawn'
 import { inject } from 'vitest'
 
 export function runFixtureCommand(
@@ -12,7 +12,7 @@ export function runFixtureCommand(
   const cache = env.npm_config_cache
   // An inherited NPM_CONFIG_CACHE can otherwise win over the fixture variable on Windows.
   const commandArgs = cache && isNpmCommand ? ['--cache', cache, ...args] : args
-  const { status, stdout, stderr, error } = spawn.sync(executable, commandArgs, {
+  const { status, stdout, stderr, error } = spawnSync(executable, commandArgs, {
     cwd,
     env,
     encoding: 'utf8',
