@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -18,7 +19,8 @@ interface TagCandidate {
 type SkillPair = Mapping & { tags: TagCandidate[] }
 type ResolvedSkill = SkillPair & { tag: string; commit: string }
 interface SkillLock {
-  skills?: Record<string, { source: string; ref?: string; commit?: string; computedHash?: string }>
+  version: 1 | 2
+  skills: Record<string, { source: string; ref?: string; commit?: string; computedHash?: string }>
 }
 interface InstalledSkill {
   name: string
@@ -63,7 +65,7 @@ async function resolvePairs(config: Config, manifest: Record<string, unknown>, a
         adapter.locateInstalled(project, declaration) : locateNodeModule(project.path, dependency)
       if (!installedPath) {
         if (declaration.group === 'optionalDependencies') {
-          logger.info(`Optional dependency ${dependency}@${version} is omitted in ${project.name}.`)
+          logger.warn(`Optional dependency ${dependency}@${version} is omitted in ${project.name}.`)
           continue
         }
         throw new Error(`Missing installed dependency ${dependency}@${version} in ${project.name}. Reinstall dependencies from the lockfile.`)
@@ -119,8 +121,8 @@ function runSkills(args: string[], cwd = root) {
 function findDrift(pairs: ResolvedSkill[], cwd: string, lock: SkillLock) {
   const installed: InstalledSkill[] = JSON.parse(runSkills(['list', '--json'], cwd))
   return pairs.filter(({ name, source, tag, commit }) => {
-    const entry = Object.hasOwn(lock.skills ?? {}, name) ? lock.skills?.[name] : undefined
-    return entry?.source !== source ||
+    const entry = Object.hasOwn(lock.skills, name) ? lock.skills[name] : undefined
+    return typeof entry?.source !== 'string' || entry.source.toLowerCase() !== source.toLowerCase() ||
       entry.ref !== tag ||
       entry.commit !== commit ||
       !/^[a-f0-9]{64}$/.test(entry.computedHash ?? '') ||
@@ -130,25 +132,46 @@ function findDrift(pairs: ResolvedSkill[], cwd: string, lock: SkillLock) {
 }
 
 function parseLock(contents?: string): SkillLock {
-  if (contents === undefined) return {}
+  if (contents === undefined) return { version: 2, skills: {} }
   const lock: unknown = JSON.parse(contents)
   if (!isRecord(lock) || (lock.version !== 1 && lock.version !== 2) || !isRecord(lock.skills)) {
     throw new Error('Invalid skills-lock.json. Expected a version 1 or 2 lock with a skills object.')
   }
-  return lock as SkillLock
+  return { ...lock, version: lock.version, skills: lock.skills as SkillLock['skills'] }
 }
 
 function readLock() {
   return existsSync(join(root, lockfile)) ? readFileSync(join(root, lockfile), 'utf8') : undefined
 }
 
+// Vercel Skills version 1 hashes file paths and raw bytes. Preserve unrelated
+// entries and their hash format when updating a consumer still on that version.
+function legacySkillHash(directory: string) {
+  function collect(path: string, prefix = ''): string[] {
+    return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
+      const file = prefix + entry.name
+      if (entry.isFile()) return [file]
+      if (entry.isDirectory() && entry.name !== '.git' && entry.name !== 'node_modules') {
+        return collect(join(path, entry.name), `${file}/`)
+      }
+      return []
+    })
+  }
+  const hash = createHash('sha256')
+  for (const file of collect(directory).sort((a, b) => a.localeCompare(b))) {
+    hash.update(file).update(readFileSync(join(directory, file)))
+  }
+  return hash.digest('hex')
+}
+
 function sync(pairs: ResolvedSkill[], originalLock: string | undefined, agent: AgentInfo) {
   // Stage all downloads before replacing any installed skill or the shared lockfile.
   const staging = mkdtempSync(join(root, '.skills-sync-'))
   const replaced: { target: string; backup: string; hadSkill: boolean }[] = []
+  const mutexPath = join(root, `${lockfile}.lock`)
+  let mutex: number | undefined
   let canCleanStaging = true
   try {
-    if (originalLock !== undefined) writeFileSync(join(staging, lockfile), originalLock)
     const stagedSkills = join(staging, skillsDirectory)
     const agentSkills = join(staging, agent.projectSkillsDir)
     if (agentSkills !== stagedSkills) mkdirSync(stagedSkills, { recursive: true })
@@ -158,22 +181,37 @@ function sync(pairs: ResolvedSkill[], originalLock: string | undefined, agent: A
       if (agentSkills !== stagedSkills) renameSync(join(agentSkills, name), join(stagedSkills, name))
     }
 
-    const stagedLock: SkillLock = JSON.parse(readFileSync(join(staging, lockfile), 'utf8'))
+    const stagedLock = parseLock(readFileSync(join(staging, lockfile), 'utf8'))
     // Install the resolved commit so namespaced tags can't be parsed as skill selectors.
     for (const { name, tag, commit } of pairs) {
-      const entry = stagedLock.skills?.[name]
+      const entry = stagedLock.skills[name]
       if (entry?.commit !== commit || entry.ref !== commit) throw new Error(`Could not install ${name} at ${tag}`)
       entry.ref = tag
     }
+    writeFileSync(join(staging, lockfile), `${JSON.stringify(stagedLock, null, 2)}\n`)
     const drift = findDrift(pairs, staging, stagedLock)
     if (drift.length) {
       throw new Error(`Could not install ${drift.map(({ name, tag }) => `${name} at ${tag}`).join(', ')}`)
+    }
+    const nextLock = parseLock(originalLock)
+    for (const { name } of pairs) {
+      const entry = stagedLock.skills[name]
+      if (nextLock.version === 1) entry.computedHash = legacySkillHash(join(stagedSkills, name))
+      nextLock.skills[name] = entry
+    }
+    writeFileSync(join(staging, lockfile), `${JSON.stringify(nextLock, null, 2)}\n`)
+    try {
+      mutex = openSync(mutexPath, 'wx')
+    } catch (error) {
+      if (isRecord(error) && error.code === 'EEXIST') {
+        throw new Error('Another process is updating skills-lock.json. Rerun sync after it finishes.', { cause: error })
+      }
+      throw error
     }
     if (readLock() !== originalLock) {
       throw new Error('skills-lock.json changed during sync. Rerun sync with the same config.')
     }
 
-    writeFileSync(join(staging, lockfile), `${JSON.stringify(stagedLock, null, 2)}\n`)
     mkdirSync(join(staging, 'backups'))
     mkdirSync(join(root, skillsDirectory), { recursive: true })
     for (const { name } of pairs) {
@@ -202,7 +240,14 @@ function sync(pairs: ResolvedSkill[], originalLock: string | undefined, agent: A
     }
     throw error
   } finally {
-    if (canCleanStaging) rmSync(staging, { recursive: true, force: true })
+    try {
+      if (mutex !== undefined) {
+        closeSync(mutex)
+        rmSync(mutexPath, { force: true })
+      }
+    } finally {
+      if (canCleanStaging) rmSync(staging, { recursive: true, force: true })
+    }
   }
 }
 

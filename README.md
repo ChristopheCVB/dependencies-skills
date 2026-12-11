@@ -36,7 +36,7 @@ path.
 Select the package manager with `--package-manager`, the root
 `packageManager` declaration, or a single recognized lockfile, in that order.
 This version supports pnpm registry resolutions with lockfile version 9.0,
-including root packages and workspaces, tested with pnpm 10.34.10. Install first
+including root packages and workspaces, tested with pnpm 10.34.9. Install first
 with `pnpm install --frozen-lockfile`. Missing or mismatched required packages
 fail verification. Omitted optional packages are reported separately.
 

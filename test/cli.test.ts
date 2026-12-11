@@ -1,26 +1,54 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import spawn from 'cross-spawn'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 
 const repository = fileURLToPath(new URL('../', import.meta.url))
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-test-'))
+const upstream = join(temporary, 'upstream')
 const cli = join(repository, 'dist/index.js')
 const node = process.execPath
+const configName = 'dependencies-skills.json'
+const source = 'example/ui'
+const skillDocument = '---\nname: ui-guide\ndescription: Example UI guide\n---\n\nRead me.\n'
+const env = {
+  ...process.env,
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: `url.${pathToFileURL(upstream).href}.insteadOf`,
+  GIT_CONFIG_VALUE_0: `https://github.com/${source}.git`,
+  npm_config_cache: join(temporary, 'npm-cache'),
+}
+let commit: string
 
-beforeAll(() => {
-  execFileSync(node, [join(repository, 'node_modules/typescript/bin/tsc'), '-p', repository])
-})
-afterAll(() => rmSync(temporary, { recursive: true, force: true }))
+function git(...args: string[]) {
+  return execFileSync('git', args, { cwd: upstream, encoding: 'utf8' }).trim()
+}
 
-it('reports read-only drift for the root registry dependency', () => {
-  const root = join(temporary, 'consumer')
+function writeJson(file: string, value: unknown) {
+  writeFileSync(file, JSON.stringify(value, null, 2) + '\n')
+}
+
+function command(cwd: string, args: string[]) {
+  const { status, stdout, stderr, error } = spawnSync(node, [cli, ...args], { cwd, env, encoding: 'utf8' })
+  if (error) throw error
+  return { status, output: stdout + stderr }
+}
+
+function call(cwd: string, bin: string, args: string[]) {
+  const { status, stdout, stderr, error } = spawn.sync(bin, args, { cwd, env, encoding: 'utf8' })
+  if (error) throw error
+  return { status, output: stdout + stderr, stdout }
+}
+
+function manualConsumer(name: string) {
+  const root = join(temporary, name)
   const installed = join(root, 'node_modules/example-ui')
   mkdirSync(installed, { recursive: true })
-  writeFileSync(join(installed, 'package.json'), '{"name":"example-ui","version":"1.0.0"}')
-  writeFileSync(join(root, 'package.json'), '{"name":"consumer","dependencies":{"example-ui":"^1.0.0"}}')
+  writeJson(join(installed, 'package.json'), { name: 'example-ui', version: '1.0.0' })
+  writeJson(join(root, 'package.json'), { name: 'consumer', dependencies: { 'example-ui': '^1.0.0' } })
   writeFileSync(join(root, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'
 importers:
   .:
@@ -34,29 +62,309 @@ packages:
 snapshots:
   example-ui@1.0.0: {}
 `)
-  writeFileSync(join(root, 'dependencies-skills.json'), JSON.stringify({
-    projects: ['.'],
-    mappings: [{ dependency: 'example-ui', name: 'ui-guide', source: 'example/ui' }],
-  }))
-  const upstream = join(temporary, 'upstream')
-  mkdirSync(upstream)
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: upstream })
-  git('init', '-q')
+  writeJson(join(root, configName), { projects: ['.'], mappings: [{ dependency: 'example-ui', name: 'ui-guide', source }] })
+  return { root, installed }
+}
+
+beforeAll(() => {
+  execFileSync(node, [join(repository, 'node_modules/typescript/bin/tsc'), '-p', repository])
   mkdirSync(join(upstream, 'skills/ui-guide'), { recursive: true })
-  writeFileSync(join(upstream, 'skills/ui-guide/SKILL.md'), '---\nname: ui-guide\ndescription: Example UI guide\n---\n\nRead me.\n')
+  git('init', '-q')
+  writeFileSync(join(upstream, 'skills/ui-guide/SKILL.md'), skillDocument)
   git('add', '.')
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add skill')
+  commit = git('rev-parse', 'HEAD')
   git('tag', 'v1.0.0')
-  const env = {
-    ...process.env,
-    GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`,
-    GIT_CONFIG_VALUE_0: 'https://github.com/example/ui.git',
-  }
-  const check = () => spawnSync(node, [cli, 'check'], { cwd: root, env, encoding: 'utf8' })
-  const drift = check()
-  expect(drift.stdout + drift.stderr).toMatch(/ui-guide.*out of sync/)
+  git('tag', '7.0.0')
+  git('tag', 'release/1.0.0')
+})
+afterAll(() => rmSync(temporary, { recursive: true, force: true }))
+
+it('reports read-only drift for the root registry dependency', () => {
+  const { root } = manualConsumer('root-check')
+  const lock = join(root, 'skills-lock.json')
+  const original = '{"version":1,"skills":{}}\n'
+  writeFileSync(lock, original)
+
+  const drift = command(root, ['check'])
+  expect(drift.output).toMatch(/ui-guide.*out of sync/)
   expect(drift.status).toBe(1)
   expect(existsSync(join(root, '.agents'))).toBe(false)
-  expect(existsSync(join(root, 'skills-lock.json'))).toBe(false)
+  expect(readFileSync(lock, 'utf8')).toBe(original)
+})
+
+it('runs help, version, check, sync, and recheck from the packed CLI via npx', () => {
+  const pack = call(repository, 'npm', ['pack', '--json', '--pack-destination', temporary])
+  expect(pack.status, pack.output).toBe(0)
+  const [{ filename, files }] = JSON.parse(pack.stdout)
+  const paths = files.map(({ path }: { path: string }) => path)
+  expect(paths).toEqual(expect.arrayContaining([
+    'dist/index.js', 'dist/config.js', 'dist/installed.js', 'dist/pnpm.js', 'dist/project.js',
+    'package.json', 'README.md', 'LICENSE',
+  ]))
+  expect(paths).not.toContain('index.ts')
+
+  const root = join(temporary, 'packed consumer')
+  const managerLock = join(root, 'pnpm-lock.yaml')
+  const sharedLock = join(root, 'skills-lock.json')
+  const otherSkill = join(root, '.agents/skills/independent')
+  const vendored = join(root, '.agents/skills/ui-guide/SKILL.md')
+  const unrelated = { source: 'other/skill', sourceType: 'github', ref: 'v1', computedHash: 'unrelated-entry' }
+  mkdirSync(otherSkill, { recursive: true })
+  writeFileSync(join(otherSkill, 'SKILL.md'), 'Independent skill')
+  writeJson(sharedLock, { version: 2, skills: { independent: unrelated } })
+  writeJson(join(root, 'package.json'), {
+    name: 'fixture-consumer',
+    packageManager: 'pnpm@10.34.9',
+    dependencies: { 'is-number': '7.0.0' },
+  })
+  writeJson(join(root, configName), { projects: ['.'], mappings: [{ dependency: 'is-number', name: 'ui-guide', source }] })
+  const installArgs = ['install', '--ignore-scripts', '--store-dir', join(temporary, 'pnpm-store')]
+  const lock = call(root, 'pnpm', [...installArgs, '--lockfile-only'])
+  expect(lock.status, lock.output).toBe(0)
+  const install = call(root, 'pnpm', [...installArgs, '--frozen-lockfile'])
+  expect(install.status, install.output).toBe(0)
+
+  const tarball = join(temporary, filename)
+  const npx = (...args: string[]) => call(root, 'npx', ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args])
+  const help = npx('--help')
+  const version = npx('--version')
+  expect(help.status, help.output).toBe(0)
+  expect(help.stdout).toContain('dependencies-skills <check|sync>')
+  expect(version.status, version.output).toBe(0)
+  expect(version.stdout.trim()).toBe('1.0.0')
+
+  const lockContents = readFileSync(managerLock, 'utf8')
+  const originalSharedLock = readFileSync(sharedLock, 'utf8')
+  const drift = npx('check')
+  expect(drift.status, drift.output).toBe(1)
+  expect(drift.output).toMatch(/ui-guide.*out of sync/)
+  expect(readFileSync(managerLock, 'utf8')).toBe(lockContents)
+  expect(readFileSync(sharedLock, 'utf8')).toBe(originalSharedLock)
+  expect(existsSync(vendored)).toBe(false)
+
+  const synced = npx('sync')
+  expect(synced.status, synced.output).toBe(0)
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(skillDocument)
+  const afterSync = readFileSync(sharedLock, 'utf8')
+  expect(JSON.parse(afterSync).skills).toMatchObject({
+    independent: unrelated,
+    'ui-guide': { source, ref: '7.0.0', commit, computedHash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+  })
+  expect(readFileSync(join(otherSkill, 'SKILL.md'), 'utf8')).toBe('Independent skill')
+  const recheck = npx('check')
+  expect(recheck.status, recheck.output).toBe(0)
+  expect(readFileSync(sharedLock, 'utf8')).toBe(afterSync)
+  expect(readFileSync(managerLock, 'utf8')).toBe(lockContents)
+
+  const packagePath = join(root, 'node_modules/is-number')
+  expect(lstatSync(packagePath).isSymbolicLink()).toBe(true)
+  const linkedSkill = join(temporary, 'linked skill')
+  mkdirSync(linkedSkill)
+  mkdirSync(join(packagePath, 'skills'))
+  symlinkSync(linkedSkill, join(packagePath, 'skills', 'unrelated-directory-name'), 'junction')
+  writeFileSync(join(linkedSkill, 'SKILL.md'), skillDocument.replace('ui-guide', 'UI Guide'))
+  const bundled = npx('sync')
+  expect(bundled.status, bundled.output).toBe(2)
+  expect(bundled.output).toContain('npx skills sync')
+  expect(bundled.output).toContain('skills/unrelated-directory-name/SKILL.md')
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(skillDocument)
+  expect(readFileSync(sharedLock, 'utf8')).toBe(afterSync)
+
+  writeFileSync(join(packagePath, 'SKILL.md'), skillDocument.replace('ui-guide', 'different-guide'))
+  const different = npx('check')
+  expect(different.status, different.output).toBe(0)
+
+  writeJson(join(root, configName), {
+    projects: ['.'],
+    mappings: [
+      { dependency: 'is-number', name: 'ui-guide', source },
+      { dependency: 'is-number', name: 'absent-skill', source },
+    ],
+  })
+  writeFileSync(vendored, 'Locally modified')
+  const failed = npx('sync')
+  expect(failed.status, failed.output).toBe(2)
+  expect(failed.output).toContain('absent-skill')
+  expect(readFileSync(vendored, 'utf8')).toBe('Locally modified')
+  expect(readFileSync(sharedLock, 'utf8')).toBe(afterSync)
+  expect(readFileSync(join(otherSkill, 'SKILL.md'), 'utf8')).toBe('Independent skill')
+}, 120_000)
+
+it('preserves an existing version 1 lock and unrelated entries when syncing', () => {
+  const { root } = manualConsumer('legacy-lock')
+  const lock = join(root, 'skills-lock.json')
+  const unrelated = { source: 'other/skill', sourceType: 'github', ref: 'v1', computedHash: 'a'.repeat(64) }
+  writeJson(lock, { version: 1, skills: { independent: unrelated } })
+
+  const sync = command(root, ['sync'])
+  expect(sync.status, sync.output).toBe(0)
+  expect(JSON.parse(readFileSync(lock, 'utf8'))).toMatchObject({
+    version: 1,
+    skills: {
+      independent: unrelated,
+      'ui-guide': { source, ref: 'v1.0.0', commit, computedHash: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    },
+  })
+  const recheck = command(root, ['check'])
+  expect(recheck.status, recheck.output).toBe(0)
+}, 30_000)
+
+it('uses the project document after a pnpm bootstrap lockfile document', () => {
+  const { root } = manualConsumer('bootstrap-lock')
+  const lockPath = join(root, 'pnpm-lock.yaml')
+  const projectDocument = readFileSync(lockPath, 'utf8')
+  writeFileSync(lockPath, `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    packageManagerDependencies:
+      pnpm: { specifier: 12.25.1, version: 12.25.1 }
+---
+${projectDocument}`)
+  const result = command(root, ['check'])
+  expect(result.status, result.output).toBe(1)
+})
+
+it('resolves exact names and paths once and accepts explicit config paths', () => {
+  const { root } = manualConsumer('selectors')
+  const workspace = join(root, 'packages/kit')
+  const lockPath = join(root, 'pnpm-lock.yaml')
+  mkdirSync(workspace, { recursive: true })
+  writeJson(join(workspace, 'package.json'), { name: '@example/kit', devDependencies: { 'example-ui': '^1.0.0' } })
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - packages/*\n')
+  writeFileSync(lockPath, readFileSync(lockPath, 'utf8').replace('packages:\n', `  packages/kit:
+    devDependencies:
+      example-ui:
+        specifier: ^1.0.0
+        version: 1.0.0
+packages:
+`))
+  const config = {
+    projects: ['.', '@example/kit', 'packages/kit'],
+    mappings: [{ dependency: 'example-ui', name: 'ui-guide', source, gitTag: 'release/{version}' }],
+  }
+  writeJson(join(root, 'alternate.json'), config)
+  const relative = command(root, ['check', '--config', './alternate.json'])
+  expect(relative.status, relative.output).toBe(1)
+  expect(relative.output).toContain('release/1.0.0')
+
+  const absolute = command(root, ['check', `--config=${join(root, 'alternate.json')}`])
+  expect(absolute.status, absolute.output).toBe(1)
+  writeJson(join(root, 'alternate.json'), { ...config, projects: ['packages/*'] })
+  const wildcard = command(root, ['check', '--config', 'alternate.json'])
+  expect(wildcard.status, wildcard.output).toBe(2)
+  expect(wildcard.output).toContain('No project matches selector "packages/*"')
+})
+
+it('rejects conflicting locked versions and distinguishes missing from omitted installs', () => {
+  const { root, installed } = manualConsumer('install-errors')
+  const lockPath = join(root, 'pnpm-lock.yaml')
+  const originalLock = readFileSync(lockPath, 'utf8')
+  rmSync(installed, { recursive: true })
+  const missing = command(root, ['check'])
+  expect(missing.status, missing.output).toBe(2)
+  expect(missing.output).toContain('Reinstall dependencies from the lockfile')
+
+  writeJson(join(root, 'package.json'), { name: 'consumer', optionalDependencies: { 'example-ui': '^1.0.0' } })
+  writeFileSync(lockPath, originalLock.replace('    dependencies:', '    optionalDependencies:'))
+  const omitted = command(root, ['check'])
+  expect(omitted.status, omitted.output).toBe(1)
+  expect(omitted.output).toContain('Optional dependency example-ui@1.0.0 is omitted')
+
+  mkdirSync(installed)
+  writeJson(join(installed, 'package.json'), { name: 'example-ui', version: '2.0.0' })
+  const stale = command(root, ['check'])
+  expect(stale.status, stale.output).toBe(2)
+  expect(stale.output).toContain('expected example-ui@1.0.0. Reinstall')
+
+  mkdirSync(join(root, 'other'))
+  writeJson(join(root, 'other/package.json'), { name: 'other', dependencies: { 'example-ui': '^2.0.0' } })
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: [other]\n')
+  writeJson(join(root, configName), {
+    projects: ['.', 'other'],
+    mappings: [{ dependency: 'example-ui', name: 'ui-guide', source }],
+  })
+  writeFileSync(lockPath, `lockfileVersion: '9.0'
+importers:
+  .:
+    optionalDependencies:
+      example-ui: {specifier: ^1.0.0, version: 1.0.0}
+  other:
+    dependencies:
+      example-ui: {specifier: ^2.0.0, version: 2.0.0}
+packages:
+  example-ui@1.0.0:
+    resolution: {integrity: sha512-test}
+  example-ui@2.0.0:
+    resolution: {integrity: sha512-test}
+`)
+  const conflict = command(root, ['check'])
+  expect(conflict.status, conflict.output).toBe(2)
+  expect(conflict.output).toContain('Conflicting versions of example-ui: consumer at 1.0.0, other at 2.0.0')
+})
+
+it('selects the manager by override, declaration, then available lockfiles', () => {
+  const { root } = manualConsumer('manager-choice')
+  writeJson(join(root, 'package-lock.json'), {})
+  const ambiguous = command(root, ['check'])
+  expect(ambiguous.status, ambiguous.output).toBe(2)
+  expect(ambiguous.output).toContain('Ambiguous package manager lockfiles')
+
+  const manifest = { name: 'consumer', dependencies: { 'example-ui': '^1.0.0' } }
+  writeJson(join(root, 'package.json'), { ...manifest, packageManager: 'pnpm@10.34.9' })
+  const declared = command(root, ['check'])
+  expect(declared.status, declared.output).toBe(1)
+
+  writeJson(join(root, 'package.json'), { ...manifest, packageManager: 'yarn@4.0.0' })
+  const unavailable = command(root, ['check'])
+  expect(unavailable.status, unavailable.output).toBe(2)
+  expect(unavailable.output).toContain('yarn lockfile is unavailable')
+  const override = command(root, ['check', '--package-manager', 'pnpm'])
+  expect(override.status, override.output).toBe(1)
+
+  writeFileSync(join(root, 'pnpm-lock.yaml'), 'lockfileVersion: \'6.0\'\nimporters: {}\n')
+  const unsupported = command(root, ['check', '--package-manager', 'pnpm'])
+  expect(unsupported.status, unsupported.output).toBe(2)
+  expect(unsupported.output).toContain('Unsupported pnpm lockfile format')
+})
+
+it('rejects duplicate mappings and unverified tags with the error exit code', () => {
+  const { root } = manualConsumer('mapping-errors')
+  const configFile = join(root, configName)
+  const mapping = { dependency: 'example-ui', name: 'ui-guide', source }
+  writeJson(configFile, { projects: ['.'], mappings: [mapping, mapping] })
+  const duplicate = command(root, ['check'])
+  expect(duplicate.status, duplicate.output).toBe(2)
+  expect(duplicate.output).toContain('Duplicate skill mapping for ui-guide')
+
+  writeJson(configFile, { projects: ['.'], mappings: [{ ...mapping, gitTag: 'absent/{version}' }] })
+  const unverified = command(root, ['check'])
+  expect(unverified.status, unverified.output).toBe(2)
+  expect(unverified.output).toContain('No matching Git tag')
+})
+
+it('resolves registry aliases using the locked package identity and direct overrides', () => {
+  const { root, installed } = manualConsumer('registry-alias')
+  writeJson(join(root, 'package.json'), {
+    name: 'consumer',
+    dependencies: { 'example-ui': '^1.0.0' },
+    pnpm: { overrides: { 'example-ui': 'npm:example-real@1.0.0' } },
+  })
+  writeJson(join(installed, 'package.json'), { name: 'example-real', version: '1.0.0' })
+  writeFileSync(join(root, 'pnpm-lock.yaml'), `lockfileVersion: '9.0'
+overrides:
+  example-ui: npm:example-real@1.0.0
+importers:
+  .:
+    dependencies:
+      example-ui:
+        specifier: npm:example-real@1.0.0
+        version: example-real@1.0.0
+packages:
+  example-real@1.0.0:
+    resolution: {integrity: sha512-test}
+`)
+  const result = command(root, ['check'])
+  expect(result.status, result.output).toBe(1)
 })

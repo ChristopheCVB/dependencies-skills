@@ -1,8 +1,1 @@
-minimumReleaseAgeExclude:
-  - '@pnpm/exe@10.34.10'
-  - '@pnpm/linux-arm64@10.34.10'
-  - '@pnpm/linux-x64@10.34.10'
-  - '@pnpm/macos-arm64@10.34.10'
-  - '@pnpm/macos-x64@10.34.10'
-  - '@pnpm/win-arm64@10.34.10'
-  - '@pnpm/win-x64@10.34.10'
+minimumReleaseAge: 8640
