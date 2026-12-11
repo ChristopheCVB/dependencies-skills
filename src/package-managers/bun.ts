@@ -2,11 +2,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { parse, printParseErrorCode, type ParseError } from 'jsonc-parser'
 import { readBunGitHubArchive } from './bun-archive.js'
-import { isRecord } from './config.js'
-import { lockedGit, readLockedGitManifest, type LockedGit } from './git.js'
-import { locateNodeModule } from './installed.js'
-import type { DirectDependency, ManagerAdapter, Project } from './project.js'
-import { fullCommit, gitRepository } from './repository.js'
+import { isRecord } from '../config.js'
+import { lockedGit, readLockedGitManifest, type LockedGit } from '../sources/git.js'
+import { locateNodeModule } from '../installed.js'
+import type { DirectDependency, ManagerAdapter, Project } from '../project.js'
+import { fullCommit, gitRepository } from '../sources/repository.js'
 
 const registryResolution = /^((?:@[^/@\s]+\/)?[^/@\s]+)@(\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?)$/i
 const gitResolution = /^((?:@[^/@\s]+\/)?[^/@\s]+)@((?:git\+|github:)[^#]+)#([a-f0-9]+)$/i

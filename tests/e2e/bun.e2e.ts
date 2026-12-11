@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { fixtureTimeout } from './fixture-timeout.js'
-import { runFixtureCommand, runPackedCli } from './packed-cli.js'
+import { fixtureTimeout } from '../fixtures/fixture-timeout.js'
+import { runFixtureCommand, runPackedCli } from '../fixtures/packed-cli.js'
 
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-bun-test-'))
 const upstream = join(temporary, 'upstream')

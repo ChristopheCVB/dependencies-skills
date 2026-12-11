@@ -3,10 +3,12 @@
   "scripts": {
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "typecheck": "tsc --project tsconfig.json --noEmit",
-    "build": "tsc --project tsconfig.json",
-    "prepack": "npm run build",
-    "test": "vitest run"
+    "typecheck": "tsc --project tsconfig.json",
+    "build": "tsc --project tsconfig.build.json",
+    "prepack": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && npm run build",
+    "test": "vitest run",
+    "test:source": "pnpm test --project source",
+    "test:e2e": "pnpm test --project e2e"
   },
   "dependencies": {
     "@yarnpkg/lockfile": "1.1.0",
@@ -46,7 +48,7 @@
     "node": ">=22.20.0"
   },
   "bin": {
-    "dependencies-skills": "./dist/index.js"
+    "dependencies-skills": "./dist/cli.js"
   },
   "files": [
     "dist"

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
-import { fixtureTimeout } from './fixture-timeout.js'
-import { runFixtureCommand, runPackedCli } from './packed-cli.js'
+import { fixtureTimeout } from '../fixtures/fixture-timeout.js'
+import { runFixtureCommand, runPackedCli } from '../fixtures/packed-cli.js'
 
 const yarnCli = createRequire(import.meta.url).resolve('@yarnpkg/cli-dist/bin/yarn.js')
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-yarn4-test-'))

@@ -1,10 +1,10 @@
 import { existsSync, lstatSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import lockfile from '@yarnpkg/lockfile'
-import { isRecord, readJsonObject } from './config.js'
-import { gitPinFromResolution, readLockedGitManifest } from './git.js'
-import { githubArchive, gitRepository } from './repository.js'
-import { exactPackageVersion, type ManagerAdapter } from './project.js'
+import { isRecord, readJsonObject } from '../config.js'
+import { gitPinFromResolution, readLockedGitManifest } from '../sources/git.js'
+import { githubArchive, gitRepository } from '../sources/repository.js'
+import { exactPackageVersion, type ManagerAdapter } from '../project.js'
 
 const registryAlias = /^npm:((?:@[\w.-]+\/)?[\w][\w.-]*)(?:@|$)/
 

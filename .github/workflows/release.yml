@@ -1,0 +1,45 @@
+name: Release to npm
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    if: github.repository == 'ChristopheCVB/dependencies-skills' && github.ref_name != 'v1.0.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.14.0
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v8
+        id: download
+        with:
+          artifact-ids: ${{ needs.ci.outputs.artifact-id }}
+      - name: Publish the tested tarball
+        env:
+          ARTIFACT_DIRECTORY: ${{ steps.download.outputs.download-path }}
+          FILENAME: ${{ needs.ci.outputs.filename }}
+          INTEGRITY: ${{ needs.ci.outputs.integrity }}
+        run: |
+          tarball="$ARTIFACT_DIRECTORY/$FILENAME"
+          digest=$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)
+          test "sha512-$digest" = "$INTEGRITY"
+          npm publish "$tarball" --access public --ignore-scripts

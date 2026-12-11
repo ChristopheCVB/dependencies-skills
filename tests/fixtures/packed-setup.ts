@@ -11,8 +11,6 @@ declare module 'vitest' {
 }
 
 export default function setup(project: TestProject) {
-  if (process.env.DEPENDENCIES_SKILLS_TEST_SOURCE_ONLY === '1') return
-
   const supplied = process.env.DEPENDENCIES_SKILLS_TEST_TARBALL
   if (supplied !== undefined) {
     if (!isAbsolute(supplied) || !statSync(supplied).isFile()) {

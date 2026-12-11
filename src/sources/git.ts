@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
-import { isRecord } from './config.js'
+import { isRecord } from '../config.js'
 import { fullCommit, githubArchive, gitRepository, type GitRepository } from './repository.js'
 
 export interface LockedGit {

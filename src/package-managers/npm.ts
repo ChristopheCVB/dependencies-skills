@@ -1,9 +1,9 @@
 import { existsSync, lstatSync } from 'node:fs'
 import { join, posix, relative, sep } from 'node:path'
-import { isRecord, readJsonObject } from './config.js'
-import { gitPinFromResolution, readLockedGitManifest } from './git.js'
-import { exactPackageVersion, type ManagerAdapter, type Project } from './project.js'
-import { githubArchive, gitRepository } from './repository.js'
+import { isRecord, readJsonObject } from '../config.js'
+import { gitPinFromResolution, readLockedGitManifest } from '../sources/git.js'
+import { exactPackageVersion, type ManagerAdapter, type Project } from '../project.js'
+import { githubArchive, gitRepository } from '../sources/repository.js'
 
 const registryAlias = /^npm:((?:@[\w.-]+\/)?[\w][\w.-]*)@/
 

@@ -2,20 +2,6 @@ name: CI
 
 on:
   workflow_call:
-    inputs:
-      sha:
-        description: Exact checkout commit for a release
-        type: string
-      tag:
-        description: Tag whose peeled commit must match the release SHA
-        type: string
-      version:
-        description: Release version expected in both manifests
-        type: string
-      bootstrap-rehearsal:
-        description: Rehearse the first release with a local-only tag
-        type: boolean
-        default: false
     outputs:
       artifact-id:
         description: Immutable Actions artifact ID for the tested tarball and metadata
@@ -26,15 +12,6 @@ on:
       integrity:
         description: SHA-512 SRI of the tarball bytes
         value: ${{ jobs.pack.outputs.integrity }}
-      sha:
-        description: Commit from which the tarball was packed
-        value: ${{ jobs.pack.outputs.sha }}
-      tag:
-        description: Verified release tag, empty on pull requests
-        value: ${{ jobs.pack.outputs.tag }}
-      version:
-        description: Verified package version
-        value: ${{ jobs.pack.outputs.version }}
 
 permissions:
   contents: read
@@ -50,12 +27,9 @@ jobs:
       minimum-node: ${{ steps.setup.outputs.node }}
       sha: ${{ steps.pack.outputs.sha }}
       tag: ${{ steps.pack.outputs.tag }}
-      version: ${{ steps.pack.outputs.version }}
     env:
-      RELEASE_SHA: ${{ inputs.sha || github.sha }}
-      RELEASE_TAG: ${{ inputs.tag }}
-      RELEASE_VERSION: ${{ inputs.version }}
-      RELEASE_BOOTSTRAP_REHEARSAL: ${{ inputs.bootstrap-rehearsal }}
+      RELEASE_SHA: ${{ github.sha }}
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,9 +41,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - name: Run source tests
-        env:
-          DEPENDENCIES_SKILLS_TEST_SOURCE_ONLY: '1'
-        run: pnpm test test/cli.test.ts test/publish-npm.test.ts test/recover-release.test.ts
+        run: pnpm test:source
       - name: Pack and verify the npm tarball
         id: pack
         run: node scripts/release-artifact.mjs pack "$RUNNER_TEMP/release-artifact-${GITHUB_RUN_ATTEMPT}"
@@ -95,9 +67,7 @@ jobs:
     env:
       RELEASE_SHA: ${{ needs.pack.outputs.sha }}
       RELEASE_TAG: ${{ needs.pack.outputs.tag }}
-      RELEASE_VERSION: ${{ inputs.version }}
       RELEASE_INTEGRITY: ${{ needs.pack.outputs.integrity }}
-      RELEASE_BOOTSTRAP_REHEARSAL: ${{ inputs.bootstrap-rehearsal }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -135,4 +105,4 @@ jobs:
       - name: Test the exact tarball via npx
         env:
           DEPENDENCIES_SKILLS_TEST_TARBALL: ${{ steps.download.outputs.download-path }}/${{ needs.pack.outputs.filename }}
-        run: pnpm test
+        run: pnpm test:e2e

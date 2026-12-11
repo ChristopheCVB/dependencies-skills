@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { join, sep } from 'node:path'
-import { readJsonObject } from './config.js'
-import { findBundledSkill } from './installed.js'
+import { readJsonObject } from '../config.js'
+import { findBundledSkill } from '../installed.js'
 
 interface Locator {
   name: string

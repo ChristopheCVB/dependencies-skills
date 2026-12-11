@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getSupportedAgents } from 'skills'
 import { z } from 'zod'
-import { gitRepository } from './repository.js'
+import { gitRepository } from './sources/repository.js'
 
 const invalidSource = 'Expected a Git URL or GitHub owner/repo'
 const invalidAgent = 'Expected a supported Skills agent ID'

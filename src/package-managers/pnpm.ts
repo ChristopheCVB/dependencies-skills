@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { parse, parseAllDocuments } from 'yaml'
-import { isRecord, readJsonObject, stringArray } from './config.js'
-import { lockedGit, readLockedGitManifest, type LockedGit } from './git.js'
-import type { DirectDependency, ManagerAdapter, Project } from './project.js'
-import { githubArchive, gitRepository } from './repository.js'
+import { isRecord, readJsonObject, stringArray } from '../config.js'
+import { lockedGit, readLockedGitManifest, type LockedGit } from '../sources/git.js'
+import type { DirectDependency, ManagerAdapter, Project } from '../project.js'
+import { githubArchive, gitRepository } from '../sources/repository.js'
 
 const registryAlias = /^npm:((?:@[\w.-]+\/)?[\w][\w.-]*)@/
 const registryResolution = /^(\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?)(?:\(.*\))?$/i

@@ -1,7 +1,7 @@
 import { join, posix } from 'node:path'
 import { globSync } from 'tinyglobby'
 import { isRecord, readJsonObject, stringArray } from './config.js'
-import type { LockedGit } from './git.js'
+import type { LockedGit } from './sources/git.js'
 
 export interface Project {
   name: string

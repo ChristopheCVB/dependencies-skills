@@ -107,6 +107,9 @@ pnpm test
 npm pack
 ```
 
+Run `pnpm test:source` for the local CLI tests or
+`pnpm test:e2e` for the packed CLI tests.
+
 `npm pack` compiles the TypeScript CLI and packages the compiled executable,
 runtime files, documentation, and MIT license.
 
@@ -114,8 +117,8 @@ runtime files, documentation, and MIT license.
 
 [Reusable CI](.github/workflows/ci.yml) runs a frozen install, lint, type
 checking, and source tests before packing. It verifies the package name,
-manifest version, and checkout commit. A release caller supplies `sha`, `tag`,
-and `version` so CI also verifies that `v<version>` points to the exact commit.
+manifest version, and checkout commit. For a tagged release, CI also verifies
+that the tag matches the package version and points to the exact commit.
 
 One Actions artifact contains the tarball and `artifact.json` with its filename,
 package name, version, tag, commit, and SHA-512 SRI. Each matrix job downloads
@@ -125,11 +128,6 @@ current Node 22, 24, and 26 releases on Linux, macOS, and native Windows.
 Consumer fixtures use pnpm 10.34.9, npm 10.9.3, Yarn Classic 1.22.22,
 Yarn 4.19.0 with both linkers, and Bun 1.4.4.
 
-A release caller uses the `artifact-id`, `filename`, `integrity`, `sha`,
-`tag`, and `version` outputs after CI succeeds. Download by ID and run
-`node scripts/release-artifact.mjs verify <artifact-directory>` from the exact
-tagged checkout with the corresponding `RELEASE_SHA`, `RELEASE_TAG`,
-`RELEASE_VERSION`, and `RELEASE_INTEGRITY` values before using the tarball.
-
-See [Releasing](.github/releasing.md) for the 1.0.0 rehearsal and bootstrap,
-npm trusted publishing setup, and release job retries.
+After CI succeeds, the release workflow publishes the same tarball. See
+[Releasing](.github/releasing.md) for the first npm publish and trusted
+publishing setup.

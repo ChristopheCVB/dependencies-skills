@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Parser } from 'tar'
-import { isRecord } from './config.js'
-import { fullCommit, type GitRepository } from './repository.js'
+import { isRecord } from '../config.js'
+import { fullCommit, type GitRepository } from '../sources/repository.js'
 
 const manifestLimit = 1024 * 1024
 

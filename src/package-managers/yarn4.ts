@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
-import { isRecord } from './config.js'
-import { lockedGit, readLockedGitManifest } from './git.js'
-import { exactPackageVersion, type DirectDependency, type InstalledPackage, type LockedDependency, type ManagerAdapter, type Project } from './project.js'
-import { gitRepository } from './repository.js'
+import { isRecord } from '../config.js'
+import { lockedGit, readLockedGitManifest } from '../sources/git.js'
+import { exactPackageVersion, type DirectDependency, type InstalledPackage, type LockedDependency, type ManagerAdapter, type Project } from '../project.js'
+import { gitRepository } from '../sources/repository.js'
 
 const supportedVersions = [8, 9, 10]
 const resolutionPattern = /^(?:(?<issuer>(?:@[^/@]+\/)?[^/@]+)(?:@(?<issuerReference>[^/]+))?\/)?(?<name>(?:@[^/@]+\/)?[^/@]+)(?:@(?<request>[^/]+))?$/

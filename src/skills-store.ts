@@ -5,13 +5,13 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createConsola } from 'consola'
 import { isRecord } from './config.js'
-import { withPinnedGitRepository } from './git.js'
-import { gitRepository, type GitRepository } from './repository.js'
+import { withPinnedGitRepository } from './sources/git.js'
+import { gitRepository, type GitRepository } from './sources/repository.js'
 
-interface SkillRevision {
+export interface SkillRevision {
   name: string
   repository: GitRepository
-  tag: string
+  ref: string
   commit: string
 }
 
@@ -48,10 +48,10 @@ function runSkills(args: string[], cwd: string) {
 
 function findDrift<T extends SkillRevision>(pairs: T[], cwd: string, lock: SkillLock) {
   const installed: InstalledSkill[] = JSON.parse(runSkills(['list', '--json'], cwd))
-  return pairs.filter(({ name, repository, tag, commit }) => {
+  return pairs.filter(({ name, repository, ref, commit }) => {
     const entry = Object.hasOwn(lock.skills, name) ? lock.skills[name] : undefined
     return typeof entry?.source !== 'string' || gitRepository(entry.source)?.identity !== repository.identity ||
-      entry.ref !== tag ||
+      entry.ref !== ref ||
       entry.commit !== commit ||
       !/^[a-f0-9]{64}$/.test(entry.computedHash ?? '') ||
       !installed.some((skill) => skill.name === name && skill.status === 'tracked' &&
@@ -110,8 +110,8 @@ export function syncSkills(root: string, pairs: SkillRevision[], originalLock: s
     // whose contents match the provenance hash recorded by Skills.
     const agents = [...new Set(['universal', agent])]
     const stagedSources = new Map<string, string>()
-    for (const { name, repository, tag, commit } of pairs) {
-      logger.info(`Installing ${name} from ${repository.source} at ${tag} for ${agent}`)
+    for (const { name, repository, ref, commit } of pairs) {
+      logger.info(`Installing ${name} from ${repository.source} at ${ref} for ${agent}`)
       withPinnedGitRepository({ repository, commit }, (directory) => {
         const locator = pathToFileURL(directory).href
         runSkills(['add', locator, '--skill', name, '--agent', ...agents, '--yes', '--quiet'], staging)
@@ -120,21 +120,21 @@ export function syncSkills(root: string, pairs: SkillRevision[], originalLock: s
     }
 
     const stagedLock = parseLock(readFileSync(join(staging, lockfile), 'utf8'))
-    for (const { name, repository, tag, commit } of pairs) {
+    for (const { name, repository, ref, commit } of pairs) {
       const entry = stagedLock.skills[name]
       if (entry?.commit !== commit || entry.ref !== undefined || entry.source !== stagedSources.get(name)) {
-        throw new Error(`Could not install ${name} at ${tag}`)
+        throw new Error(`Could not install ${name} at ${ref}`)
       }
       entry.source = repository.source
       entry.sourceType = repository.github ? 'github' : 'git'
       if (repository.github) delete entry.sourceUrl
       else entry.sourceUrl = repository.source
-      entry.ref = tag
+      entry.ref = ref
     }
     writeFileSync(join(staging, lockfile), `${JSON.stringify(stagedLock, null, 2)}\n`)
     const drift = findDrift(pairs, staging, stagedLock)
     if (drift.length) {
-      throw new Error(`Could not install ${drift.map(({ name, tag }) => `${name} at ${tag}`).join(', ')}`)
+      throw new Error(`Could not install ${drift.map(({ name, ref }) => `${name} at ${ref}`).join(', ')}`)
     }
     const nextLock = parseLock(originalLock)
     for (const { name } of pairs) {

@@ -2,14 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { bootstrapVersion, releaseRepository, requireTaggedRelease } from './release-identity.mjs'
 
 const packageName = 'dependencies-skills'
-const repository = `git+https://github.com/${releaseRepository}.git`
+const repository = 'git+https://github.com/ChristopheCVB/dependencies-skills.git'
 const [operation, directory] = process.argv.slice(2)
-const {
-  RELEASE_SHA, RELEASE_TAG, RELEASE_VERSION, RELEASE_INTEGRITY, RELEASE_BOOTSTRAP_REHEARSAL, GITHUB_OUTPUT,
-} = process.env
+const { RELEASE_SHA, RELEASE_TAG, RELEASE_INTEGRITY, GITHUB_OUTPUT } = process.env
 
 function requireMatch(actual, expected, label) {
   if (actual !== expected) throw new Error(`${label}: expected ${expected}, received ${actual}`)
@@ -32,15 +29,11 @@ function artifactIdentity() {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
     throw new Error(`Invalid package version: ${version}`)
   }
-  if (RELEASE_TAG || RELEASE_VERSION || RELEASE_BOOTSTRAP_REHEARSAL === 'true') {
-    requireTaggedRelease({ sha: RELEASE_SHA, tag: RELEASE_TAG, version: RELEASE_VERSION })
-    requireMatch(version, RELEASE_VERSION, 'Package version')
-    if (RELEASE_BOOTSTRAP_REHEARSAL === 'true') {
-      requireMatch(version, bootstrapVersion, 'Bootstrap rehearsal version')
-      // Create a runner-local tag only. An existing tag at a different SHA still fails verification.
-      const existing = git('tag', '--list', RELEASE_TAG)
-      if (!existing) git('tag', RELEASE_TAG, sha)
+  if (RELEASE_TAG) {
+    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+      throw new Error(`Expected a stable release version, received ${version}`)
     }
+    requireMatch(RELEASE_TAG, `v${version}`, 'Release tag')
     requireMatch(git('rev-parse', '--verify', `refs/tags/${RELEASE_TAG}^{commit}`), sha, 'Tagged commit')
   }
   return { name, version, tag: RELEASE_TAG || null, sha, filename: `${name}-${version}.tgz` }
