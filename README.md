@@ -68,10 +68,19 @@ The supported Yarn 4 lockfile metadata versions are 8 through 10. Run
 `yarn install --immutable` before checking or syncing. The packed CLI fixtures
 exercise both linkers with Yarn 4.19.0.
 
-Bun registry dependencies support text `bun.lock` formats 0 through 3,
-including hoisted and isolated installs. Run `bun install --frozen-lockfile`
+Bun registry and Git dependencies support text `bun.lock` formats 0 through
+3, including hoisted and isolated installs. Run `bun install --frozen-lockfile`
 before checking or syncing. Migrate legacy `bun.lockb` projects to the text
 lockfile first. [Bun lockfile documentation](https://bun.com/docs/pm/lockfile)
+
+For generic Git resolutions, the CLI reads the package manifest at the full
+locked commit. For GitHub archive resolutions with integrity, it verifies the
+compressed REST tarball and reads its commit and root package manifest.
+Legacy GitHub locks with short pins need a full commit in the selected
+workspace's dependency declaration for the same repository and prefix. An
+override can invalidate that declaration as evidence. To update an unverifiable
+lock, declare the full commit or regenerate the lock with a Bun version that
+records GitHub archive integrity.
 
 If the matching installed package exposes the mapped skill at `SKILL.md`,
 `skills/*/SKILL.md`, or `dist/skills/*/SKILL.md`, remove that mapping and use

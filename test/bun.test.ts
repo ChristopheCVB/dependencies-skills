@@ -1,14 +1,19 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { gzipSync } from 'node:zlib'
 import spawn from 'cross-spawn'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 
 const repository = fileURLToPath(new URL('../', import.meta.url))
 const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills-bun-test-'))
 const upstream = join(temporary, 'upstream')
+const gitUpstream = join(temporary, 'Git upstream')
+const gitSource = 'http://127.0.0.1:6789/Team/Example.git'
+const archiveSource = 'example/archive'
 const source = 'example/math'
 const dependency = '@example/math'
 const skill = 'math-guide'
@@ -16,9 +21,11 @@ const versions = ['6.0.0', '7.0.0']
 const commits = new Map<string, string>()
 const env = {
   ...process.env,
-  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_COUNT: '2',
   GIT_CONFIG_KEY_0: `url.${pathToFileURL(upstream).href}.insteadOf`,
   GIT_CONFIG_VALUE_0: `https://github.com/${source}.git`,
+  GIT_CONFIG_KEY_1: `url.${pathToFileURL(gitUpstream).href}.insteadOf`,
+  GIT_CONFIG_VALUE_1: gitSource,
   BUN_INSTALL_CACHE_DIR: join(temporary, 'bun-cache'),
   npm_config_cache: join(temporary, 'npm-cache'),
 }
@@ -36,8 +43,8 @@ function document(version: string) {
   return `---\nname: ${skill}\ndescription: Example math guide\n---\n\nGuide for version ${version}.\n`
 }
 
-function call(cwd: string, bin: string, args: string[]) {
-  const { status, stdout, stderr, error } = spawn.sync(bin, args, { cwd, env, encoding: 'utf8' })
+function call(cwd: string, bin: string, args: string[], environment = env) {
+  const { status, stdout, stderr, error } = spawn.sync(bin, args, { cwd, env: environment, encoding: 'utf8' })
   if (error) throw error
   return { status, output: stdout + stderr, stdout }
 }
@@ -199,3 +206,214 @@ it('reports unsupported Bun lockfile formats', () => {
   expect(unsupported.status, unsupported.output).toBe(2)
   expect(unsupported.output).toContain('Unsupported Bun lockfile format. Expected bun.lock version')
 }, 30_000)
+
+it('vendors the exact generic Bun Git lock after the declared tag moves', () => {
+  const root = join(temporary, 'Bun generic Git consumer')
+  const skillFile = join(gitUpstream, 'docs', skill, 'SKILL.md')
+  const commitArgs = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm']
+  const gitFixture = (...args: string[]) => execFileSync('git', args, { cwd: gitUpstream, encoding: 'utf8' }).trim()
+  mkdirSync(join(gitUpstream, 'docs', skill), { recursive: true })
+  gitFixture('init', '-q', '-b', 'main')
+  writeJson(join(gitUpstream, 'package.json'), { name: dependency, version: '1.0.0' })
+  writeFileSync(skillFile, document('first'))
+  gitFixture('add', '.')
+  gitFixture(...commitArgs, 'Add first skill')
+  const pinned = gitFixture('rev-parse', 'HEAD')
+  gitFixture('tag', 'moving')
+
+  mkdirSync(root)
+  writeJson(join(root, 'package.json'), { dependencies: { [dependency]: `git+${gitSource}#moving` } })
+  writeJson(join(root, 'dependencies-skills.json'), { projects: ['.'], mappings: [{ dependency, name: skill }] })
+  const bun = process.env.DEPENDENCIES_SKILLS_TEST_BUN ?? 'bun'
+  const args = ['install', '--ignore-scripts', '--save-text-lockfile']
+  const lock = call(root, bun, [...args, '--lockfile-only'])
+  expect(lock.status, lock.output).toBe(0)
+  const install = call(root, bun, [...args, '--frozen-lockfile'])
+  expect(install.status, install.output).toBe(0)
+  const installedPath = join(root, 'node_modules', dependency)
+  const marker = join(installedPath, '.bun-tag')
+  expect(readFileSync(marker, 'utf8')).toBe(pinned)
+
+  writeFileSync(skillFile, document('second'))
+  gitFixture('add', '.')
+  gitFixture(...commitArgs, 'Update skill at the same package version')
+  const later = gitFixture('rev-parse', 'HEAD')
+  gitFixture('tag', '-f', 'moving')
+
+  const before = snapshot(root)
+  const drift = cli(root, 'check')
+  expect(drift.status, drift.output).toBe(1)
+  expect(drift.output).toContain(pinned)
+  expect(snapshot(root)).toEqual(before)
+
+  const sync = cli(root, 'sync')
+  expect(sync.status, sync.output).toBe(0)
+  const vendored = join(root, '.agents/skills', skill, 'SKILL.md')
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(document('first'))
+  expect(JSON.parse(readFileSync(join(root, 'skills-lock.json'), 'utf8')).skills[skill]).toMatchObject({
+    source: gitSource, ref: pinned, commit: pinned,
+  })
+
+  const after = snapshot(root)
+  const check = cli(root, 'check')
+  expect(check.status, check.output).toBe(0)
+  expect(snapshot(root)).toEqual(after)
+
+  writeFileSync(marker, later)
+  const stale = snapshot(root)
+  const wrongCommit = cli(root, 'sync')
+  expect(wrongCommit.status, wrongCommit.output).toBe(2)
+  expect(wrongCommit.output).toContain('Reinstall dependencies from the lockfile')
+  expect(snapshot(root)).toEqual(stale)
+}, 60_000)
+
+function archiveFixture(name: string) {
+  const root = join(temporary, name)
+  const archiveUpstream = join(temporary, name + ' upstream')
+  const skillFile = join(archiveUpstream, 'docs', skill, 'SKILL.md')
+  const installed = join(root, 'node_modules', dependency)
+  const manifest = { name: dependency, version: '2.0.0' }
+  const gitFixture = (...args: string[]) => execFileSync('git', args, { cwd: archiveUpstream, encoding: 'utf8' }).trim()
+  mkdirSync(join(archiveUpstream, 'docs', skill), { recursive: true })
+  gitFixture('init', '-q', '-b', 'main')
+  writeJson(join(archiveUpstream, 'package.json'), manifest)
+  writeFileSync(skillFile, document('locked archive'))
+  gitFixture('add', '.')
+  gitFixture('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Add archive')
+  const commit = gitFixture('rev-parse', 'HEAD')
+  const prefix = commit.slice(0, 7)
+  const marker = `example-archive-${prefix}`
+  const archive = join(archiveUpstream, 'github-archive.tar.gz')
+  const archiveBytes = (object = commit, rootPrefix = marker) => gzipSync(execFileSync('git', [
+    'archive', '--format=tar', `--prefix=${rootPrefix}/`, object,
+  ], { cwd: archiveUpstream }))
+  const integrity = (bytes: Buffer) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`
+  const original = archiveBytes()
+  writeFileSync(archive, original)
+  const preload = join(archiveUpstream, 'github-transport.mjs')
+  writeFileSync(preload, `
+import { readFileSync } from 'node:fs'
+const fetchOriginal = globalThis.fetch
+globalThis.fetch = (input, ...options) => {
+  const url = new URL(input)
+  if (url.origin !== 'https://api.github.com') return fetchOriginal(input, ...options)
+  const valid = url.pathname.startsWith(${JSON.stringify(`/repos/${archiveSource}/tarball/${prefix}`)})
+  return Promise.resolve(valid ? new Response(readFileSync(${JSON.stringify(archive)})) : new Response(null, { status: 404 }))
+}
+`)
+  const archiveEnv = {
+    ...env,
+    GIT_CONFIG_COUNT: '3',
+    GIT_CONFIG_KEY_2: `url.${pathToFileURL(archiveUpstream).href}.insteadOf`,
+    GIT_CONFIG_VALUE_2: `https://github.com/${archiveSource}.git`,
+    NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+  }
+  const command = (...args: string[]) => call(root, 'npx',
+    ['--yes', '--prefer-offline', '--package', tarball, '--', 'dependencies-skills', ...args], archiveEnv)
+  const lock = join(root, 'bun.lock')
+  const markerFile = join(installed, '.bun-tag')
+  mkdirSync(installed, { recursive: true })
+  writeJson(join(installed, 'package.json'), manifest)
+  writeFileSync(markerFile, marker)
+  writeJson(join(root, 'dependencies-skills.json'), { projects: ['.'], mappings: [{ dependency, name: skill }] })
+  const defaultRequest = `git+https://github.com/${archiveSource}.git#main`
+  function writeLock(request = defaultRequest, digest: string | null = integrity(original), overrides?: object) {
+    const declarations = { name: 'archive-consumer', dependencies: { [dependency]: request } }
+    const row = [`${dependency}@github:${archiveSource}#${prefix}`, {}, marker]
+    if (digest !== null) row.push(digest)
+    writeJson(join(root, 'package.json'), declarations)
+    writeJson(lock, {
+      lockfileVersion: digest === null ? 1 : 2,
+      workspaces: { '': declarations },
+      overrides,
+      packages: { [dependency]: row },
+    })
+  }
+  writeLock()
+  return { root, commit, installed, manifest, original, writeLock, command, archive, archiveBytes, integrity, gitFixture }
+}
+
+it('verifies a Bun GitHub archive and vendors from its exact commit', () => {
+  const fixture = archiveFixture('Bun GitHub archive consumer')
+  const { root, commit, installed, manifest, original, writeLock, command, archive, archiveBytes, integrity, gitFixture } = fixture
+  const initial = snapshot(root)
+  const drift = command('check')
+  expect(drift.status, drift.output).toBe(1)
+  expect(drift.output).toContain(commit)
+  expect(snapshot(root)).toEqual(initial)
+
+  const sync = command('sync')
+  expect(sync.status, sync.output).toBe(0)
+  const vendored = join(root, '.agents/skills', skill, 'SKILL.md')
+  expect(readFileSync(vendored, 'utf8').replaceAll('\r\n', '\n')).toBe(document('locked archive'))
+  expect(JSON.parse(readFileSync(join(root, 'skills-lock.json'), 'utf8')).skills[skill]).toMatchObject({
+    source: archiveSource, ref: commit, commit,
+  })
+
+  const after = snapshot(root)
+  const check = command('check')
+  expect(check.status, check.output).toBe(0)
+  expect(snapshot(root)).toEqual(after)
+
+  writeLock(undefined, integrity(Buffer.from('different compressed bytes')))
+  const badIntegrity = snapshot(root)
+  const wrongDigest = command('sync')
+  expect(wrongDigest.status, wrongDigest.output).toBe(2)
+  expect(wrongDigest.output).toContain('archive integrity')
+  expect(snapshot(root)).toEqual(badIntegrity)
+
+  const noCommit = archiveBytes(gitFixture('rev-parse', `${commit}^{tree}`))
+  writeFileSync(archive, noCommit)
+  writeLock(undefined, integrity(noCommit))
+  const header = command('check')
+  expect(header.status, header.output).toBe(2)
+  expect(header.output).toContain('archive commit')
+
+  const unsafe = archiveBytes(commit, '../example-archive')
+  writeFileSync(archive, unsafe)
+  writeLock(undefined, integrity(unsafe))
+  const unsafeArchive = command('check')
+  expect(unsafeArchive.status, unsafeArchive.output).toBe(2)
+  expect(unsafeArchive.output).toContain('archive manifest')
+
+  writeFileSync(archive, original)
+  const conflictingCommit = commit.slice(0, -1) + (commit.endsWith('0') ? '1' : '0')
+  writeLock(`github:${archiveSource}#${conflictingCommit}`)
+  const wrongCommit = command('check')
+  expect(wrongCommit.status, wrongCommit.output).toBe(2)
+  expect(wrongCommit.output).toContain('archive commit')
+
+  writeLock()
+  writeJson(join(installed, 'package.json'), { ...manifest, version: '9.9.9' })
+  const stale = snapshot(root)
+  const staleVersion = command('sync')
+  expect(staleVersion.status, staleVersion.output).toBe(2)
+  expect(staleVersion.output).toContain('expected @example/math@2.0.0. Reinstall dependencies from the lockfile')
+  expect(snapshot(root)).toEqual(stale)
+}, 60_000)
+
+it('requires independent matching full pins for short digestless Bun GitHub locks', () => {
+  const { root, commit, writeLock, command } = archiveFixture('Bun GitHub legacy consumer')
+  const pin = `github:${archiveSource}#${commit}`
+  writeLock(pin, null, { [`${dependency}@^2.0.0`]: { '.': '1.0.0' } })
+  const before = snapshot(root)
+  const verified = command('check')
+  expect(verified.status, verified.output).toBe(1)
+  expect(verified.output).toContain(commit)
+  expect(snapshot(root)).toEqual(before)
+
+  const wrongCommit = (commit[0] === '0' ? '1' : '0') + commit.slice(1)
+  for (const [request, overrides] of [
+    [`github:${archiveSource}#main`],
+    [`git+https://github.com/${archiveSource}.git#v2.0.0`],
+    [`github:example/different#${commit}`],
+    [`github:${archiveSource}#${wrongCommit}`],
+    [pin, { [dependency]: `github:${archiveSource}#main` }],
+    [pin, { 'archive-consumer': { [dependency]: `github:${archiveSource}#main` } }],
+  ] as const) {
+    writeLock(request, null, overrides)
+    const unresolved = command('check')
+    expect(unresolved.status, unresolved.output).toBe(2)
+    expect(unresolved.output).toContain('Supply a full Git commit pin or regenerate bun.lock')
+  }
+}, 60_000)
