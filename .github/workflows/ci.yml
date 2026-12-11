@@ -69,7 +69,7 @@ jobs:
       - name: Run source tests
         env:
           DEPENDENCIES_SKILLS_TEST_SOURCE_ONLY: '1'
-        run: pnpm test test/cli.test.ts test/publish-npm.test.ts
+        run: pnpm test test/cli.test.ts test/publish-npm.test.ts test/recover-release.test.ts
       - name: Pack and verify the npm tarball
         id: pack
         run: node scripts/release-artifact.mjs pack "$RUNNER_TEMP/release-artifact-${GITHUB_RUN_ATTEMPT}"

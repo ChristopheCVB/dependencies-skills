@@ -13,6 +13,8 @@ const tag = `v${version}`
 const filename = `${name}-${version}.tgz`
 const tarball = 'fixture package bytes verified by CI'
 const integrity = 'sha512-' + createHash('sha512').update(tarball).digest('base64')
+const repository = 'ChristopheCVB/dependencies-skills'
+const workflow = `${repository}/.github/workflows/release-please.yml`
 let directory: string
 let artifact: string
 let sha: string
@@ -34,7 +36,7 @@ beforeEach(() => {
 
 afterEach(() => rmSync(directory, { recursive: true, force: true }))
 
-function run(responses: unknown[], publishStatus = 0) {
+function run(responses: unknown[], publishStatus = 0, githubContext: Record<string, string> = {}) {
   const preload = join(directory, 'mock-registry.mjs')
   writeFileSync(preload, `
     import childProcess from 'node:child_process'
@@ -67,6 +69,12 @@ function run(responses: unknown[], publishStatus = 0) {
       RELEASE_INTEGRITY: integrity,
       RELEASE_BOOTSTRAP_REHEARSAL: 'false',
       GITHUB_OUTPUT: '',
+      GITHUB_REPOSITORY: repository,
+      GITHUB_EVENT_NAME: 'push',
+      GITHUB_REF: 'refs/heads/main',
+      GITHUB_WORKFLOW_REF: `${workflow}@refs/heads/main`,
+      GITHUB_SHA: sha,
+      ...githubContext,
     },
     encoding: 'utf8',
   })
@@ -83,6 +91,34 @@ function metadata(latest: string, exactIntegrity?: string) {
     },
   }
 }
+
+it('rejects a push that would attach the wrong source commit to npm provenance', () => {
+  const result = run([], 0, { GITHUB_SHA: '0'.repeat(40) })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('GitHub workflow SHA must match the tested release commit')
+  expect(result.stdout).not.toContain('npm mutation')
+})
+
+it('allows a dispatch on the exact tested tag to publish the tested tarball', () => {
+  const result = run([metadata('1.0.0'), metadata(version, integrity)], 0, {
+    GITHUB_EVENT_NAME: 'workflow_dispatch',
+    GITHUB_REF: `refs/tags/${tag}`,
+    GITHUB_WORKFLOW_REF: `${workflow}@refs/tags/${tag}`,
+  })
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout.match(/npm mutation/g)).toHaveLength(1)
+})
+
+it.each([
+  { GITHUB_EVENT_NAME: 'workflow_dispatch' },
+  { GITHUB_REPOSITORY: 'some-fork/dependencies-skills' },
+  { GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/other.yml@refs/heads/main` },
+])('rejects publishing outside the trusted workflow context (%j)', (context) => {
+  const result = run([], 0, context)
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('Expected the trusted Release Please workflow')
+  expect(result.stdout).not.toContain('npm mutation')
+})
 
 it('blocks publication when the exact npm version has different bytes', () => {
   const result = run([metadata('1.0.0', 'sha512-other-bytes')])

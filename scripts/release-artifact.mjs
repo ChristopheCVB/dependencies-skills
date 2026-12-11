@@ -2,9 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { bootstrapVersion, releaseRepository, requireTaggedRelease } from './release-identity.mjs'
 
 const packageName = 'dependencies-skills'
-const repository = 'git+https://github.com/ChristopheCVB/dependencies-skills.git'
+const repository = `git+https://github.com/${releaseRepository}.git`
 const [operation, directory] = process.argv.slice(2)
 const {
   RELEASE_SHA, RELEASE_TAG, RELEASE_VERSION, RELEASE_INTEGRITY, RELEASE_BOOTSTRAP_REHEARSAL, GITHUB_OUTPUT,
@@ -31,14 +32,11 @@ function artifactIdentity() {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
     throw new Error(`Invalid package version: ${version}`)
   }
-  if (RELEASE_TAG || RELEASE_VERSION) {
-    if (!RELEASE_SHA || !RELEASE_TAG || !RELEASE_VERSION) {
-      throw new Error('Release SHA, tag, and version are required together')
-    }
+  if (RELEASE_TAG || RELEASE_VERSION || RELEASE_BOOTSTRAP_REHEARSAL === 'true') {
+    requireTaggedRelease({ sha: RELEASE_SHA, tag: RELEASE_TAG, version: RELEASE_VERSION })
     requireMatch(version, RELEASE_VERSION, 'Package version')
-    requireMatch(RELEASE_TAG, `v${version}`, 'Release tag')
     if (RELEASE_BOOTSTRAP_REHEARSAL === 'true') {
-      requireMatch(version, '1.0.0', 'Bootstrap rehearsal version')
+      requireMatch(version, bootstrapVersion, 'Bootstrap rehearsal version')
       // Create a runner-local tag only. An existing tag at a different SHA still fails verification.
       const existing = git('tag', '--list', RELEASE_TAG)
       if (!existing) git('tag', RELEASE_TAG, sha)
