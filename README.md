@@ -54,6 +54,12 @@ checking or syncing. The packed CLI fixtures exercise root, hoisted workspace,
 and nested workspace installs with npm 10.9.3 and 11.21.3.
 [Package-lock format](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/)
 
+Yarn 4 supports registry dependencies and full Git pins with either Plug’n’Play
+or `node-modules`, including ZIP-backed and unplugged packages with Plug’n’Play.
+The supported Yarn 4 lockfile metadata versions are 8 through 10. Run
+`yarn install --immutable` before checking or syncing. The packed CLI fixtures
+exercise both linkers with Yarn 4.19.0.
+
 Bun registry and Git dependencies support text `bun.lock` formats 0 through
 3, including hoisted and isolated installs. Run `bun install --frozen-lockfile`
 before checking or syncing. Migrate legacy `bun.lockb` projects to the text

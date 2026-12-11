@@ -15,6 +15,7 @@ import { createNpmAdapter } from './npm.js'
 import { createPnpmAdapter } from './pnpm.js'
 import { dependencyDeclaration, selectProjects, type ManagerAdapter } from './project.js'
 import { gitRepository, type GitRepository } from './repository.js'
+import { createYarn4Adapter, readYarn4Lock } from './yarn4.js'
 
 type SkillPair = Omit<Mapping, 'source'> & { repository: GitRepository; tags: string[]; pin?: LockedGit }
 type ResolvedSkill = SkillPair & { tag: string; commit: string }
@@ -78,9 +79,11 @@ async function resolvePairs(config: Config, manifest: Record<string, unknown>, a
     if (!repository) throw new Error(`A Git source is required for ${dependency} in the mapping for ${name}`)
     const sameRepository = pin && pin.repository.identity === repository.identity
     for (const { project, declaration, locked } of matches) {
-      const installedPath = adapter.locateInstalled ?
+      const installedPath = adapter.inspectInstalled ? undefined : adapter.locateInstalled ?
         adapter.locateInstalled(project, declaration) : locateNodeModule(project.path, dependency)
-      if (!installedPath) {
+      const inspection = adapter.inspectInstalled?.(project, declaration, locked, name)
+      const installed = inspection?.manifest ?? (installedPath ? readJsonObject(join(installedPath, 'package.json')) : undefined)
+      if (!installed) {
         if (declaration.group === 'optionalDependencies') {
           logger.warn(`Optional dependency ${dependency}@${version} is omitted in ${project.name}.`)
           continue
@@ -88,12 +91,11 @@ async function resolvePairs(config: Config, manifest: Record<string, unknown>, a
         throw new Error(`Missing installed dependency ${dependency}@${version} in ${project.name}. Reinstall dependencies from the lockfile.`)
       }
 
-      const installed = readJsonObject(join(installedPath, 'package.json'))
       if (installed.version !== version || installed.name !== (locked.packageName ?? dependency)) {
         throw new Error(`Installed package for ${dependency} in ${project.name} is ${String(installed.name)}@${String(installed.version)}; expected ${locked.packageName ?? dependency}@${version}. Reinstall dependencies from the lockfile.`)
       }
-      adapter.verifyInstalled?.(project, declaration, locked, installedPath)
-      const bundled = findBundledSkill(installedPath, name)
+      if (installedPath) adapter.verifyInstalled?.(project, declaration, locked, installedPath)
+      const bundled = inspection?.bundledSkill ?? (installedPath ? findBundledSkill(installedPath, name) : undefined)
       if (bundled) {
         throw new Error(`${dependency}@${version} in ${project.name} already ships ${name} at ${bundled}. Remove the mapping and use npx skills sync.`)
       }
@@ -285,7 +287,7 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
     bun: () => createBunAdapter(path),
     npm: () => createNpmAdapter(root, path),
     pnpm: () => createPnpmAdapter(root, path),
-    yarn: () => { throw new Error('Unsupported package manager lockfile format for yarn') },
+    yarn: () => createYarn4Adapter(root, readYarn4Lock(path), manifest),
   }[manager]()
   const pairs = (await resolvePairs(config, manifest, adapter)).map(resolveUpstream)
   logger.info(`Comparing ${pairs.length} mapped skills with the ${manager} lockfile`)
