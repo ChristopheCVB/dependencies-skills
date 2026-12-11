@@ -11,6 +11,7 @@ import { runCli } from './cli.js'
 import { isRecord, readConfig, readJsonObject, selectManager, type Config, type Mapping } from './config.js'
 import { gitTagCommits, withPinnedGitRepository, type LockedGit } from './git.js'
 import { findBundledSkill, locateNodeModule } from './installed.js'
+import { createNpmAdapter } from './npm.js'
 import { createPnpmAdapter } from './pnpm.js'
 import { dependencyDeclaration, selectProjects, type ManagerAdapter } from './project.js'
 import { gitRepository, type GitRepository } from './repository.js'
@@ -280,8 +281,12 @@ async function run(mode: 'check' | 'sync', configPath: string, managerOverride?:
   const config = readConfig(configPath)
   const manifest = readJsonObject(join(root, 'package.json'))
   const { manager, path } = selectManager(root, manifest, managerOverride)
-  if (manager !== 'pnpm' && manager !== 'bun') throw new Error(`Unsupported package manager lockfile format for ${manager}`)
-  const adapter = manager === 'bun' ? createBunAdapter(path) : createPnpmAdapter(root, path)
+  const adapter = {
+    bun: () => createBunAdapter(path),
+    npm: () => createNpmAdapter(root, path),
+    pnpm: () => createPnpmAdapter(root, path),
+    yarn: () => { throw new Error('Unsupported package manager lockfile format for yarn') },
+  }[manager]()
   const pairs = (await resolvePairs(config, manifest, adapter)).map(resolveUpstream)
   logger.info(`Comparing ${pairs.length} mapped skills with the ${manager} lockfile`)
   const originalLock = readLock()
