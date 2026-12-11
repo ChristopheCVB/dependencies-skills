@@ -58,22 +58,29 @@ export async function runCli(rawArgs: string[], root: string, run: Run) {
   // public CLI's stricter option syntax before handing the arguments to Citty.
   const { positionals, tokens } = parseArgs({
     args: rawArgs,
-    options: Object.fromEntries(Object.entries({ ...commandArgs, ...builtinArgs }).map(([name, arg]) => [
-      name, 'alias' in arg ? { type: arg.type, short: arg.alias } : { type: arg.type },
-    ])),
+    options: Object.fromEntries(
+      Object.entries({ ...commandArgs, ...builtinArgs }).map(([name, arg]) => [
+        name,
+        'alias' in arg ? { type: arg.type, short: arg.alias } : { type: arg.type },
+      ]),
+    ),
     allowPositionals: true,
     tokens: true,
   })
-  const options = tokens.flatMap((token) => token.kind === 'option' ? [token.name] : [])
-  if (new Set(options).size !== options.length) throw new Error('Each option may be supplied once. Use --help for usage.')
+  const options = tokens.flatMap(token => (token.kind === 'option' ? [token.name] : []))
+  if (new Set(options).size !== options.length)
+    throw new Error('Each option may be supplied once. Use --help for usage.')
   const [mode] = positionals
   if (positionals.length > 1 || (mode !== undefined && mode !== 'check' && mode !== 'sync')) {
     throw new Error('Expected check or sync. Use --help for usage.')
   }
   if (options.includes('help') || (!mode && !options.length)) {
-    const usage = mode ?
-      await renderUsage({ meta: commands[mode].meta, args: { ...commandArgs, help: builtinArgs.help } }, { meta }) :
-      await renderUsage(main)
+    const usage = mode
+      ? await renderUsage(
+          { meta: commands[mode].meta, args: { ...commandArgs, help: builtinArgs.help } },
+          { meta },
+        )
+      : await renderUsage(main)
     process.stdout.write(`${usage}\n`)
     return 0
   }
@@ -81,10 +88,11 @@ export async function runCli(rawArgs: string[], root: string, run: Run) {
     await runMain({ meta }, { rawArgs: ['--version'] })
     return 0
   }
-  if (!mode || options.includes('version')) throw new Error('Expected check or sync. Use --help for usage.')
+  if (!mode || options.includes('version'))
+    throw new Error('Expected check or sync. Use --help for usage.')
 
   // Remove just the command token so options work on either side of it.
-  const command = tokens.find((token) => token.kind === 'positional')
+  const command = tokens.find(token => token.kind === 'positional')
   const { result } = await runCommand(commands[mode], {
     rawArgs: rawArgs.filter((_, index) => index !== command?.index),
   })

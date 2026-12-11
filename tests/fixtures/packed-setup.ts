@@ -14,7 +14,9 @@ export default function setup(project: TestProject) {
   const supplied = process.env.DEPENDENCIES_SKILLS_TEST_TARBALL
   if (supplied !== undefined) {
     if (!isAbsolute(supplied) || !statSync(supplied).isFile()) {
-      throw new Error('DEPENDENCIES_SKILLS_TEST_TARBALL must be an absolute path to the tested tarball')
+      throw new Error(
+        'DEPENDENCIES_SKILLS_TEST_TARBALL must be an absolute path to the tested tarball',
+      )
     }
     project.provide('tarball', supplied)
     return
@@ -23,16 +25,18 @@ export default function setup(project: TestProject) {
   const temporary = mkdtempSync(join(tmpdir(), 'dependencies-skills packed test '))
   const cleanup = () => rmSync(temporary, { recursive: true, force: true })
   try {
-    const { error, status, stdout, stderr } = spawn.sync('pnpm', [
-      'pack', '--pack-destination', temporary,
-    ], { cwd: project.config.root, encoding: 'utf8' })
+    const { error, status, stdout, stderr } = spawn.sync(
+      'pnpm',
+      ['pack', '--pack-destination', temporary],
+      { cwd: project.config.root, encoding: 'utf8' },
+    )
     if (error) throw error
     if (status !== 0) throw new Error(stdout + stderr)
-    const tarballs = readdirSync(temporary).filter((file) => file.endsWith('.tgz'))
-    if (tarballs.length !== 1) throw new Error(`Expected one tarball from pnpm pack, received ${tarballs.length}`)
+    const tarballs = readdirSync(temporary).filter(file => file.endsWith('.tgz'))
+    if (tarballs.length !== 1)
+      throw new Error(`Expected one tarball from pnpm pack, received ${tarballs.length}`)
     project.provide('tarball', join(temporary, tarballs[0]))
-  }
-  catch (error) {
+  } catch (error) {
     cleanup()
     throw error
   }
