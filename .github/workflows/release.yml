@@ -19,7 +19,7 @@ jobs:
 
   publish:
     needs: ci
-    if: github.repository == 'ChristopheCVB/dependencies-skills' && github.ref_name != 'v1.0.0'
+    if: github.repository == 'ChristopheCVB/dependencies-skills'
     runs-on: ubuntu-latest
     permissions:
       contents: read
