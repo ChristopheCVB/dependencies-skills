@@ -51,7 +51,8 @@ Vercel's `npx skills sync` to install the bundled skill.
 
 ## Development
 
-The packed Bun fixtures use a Bun executable on `PATH`. Set
+Run `mise install` to install the Node and pnpm versions declared in
+`package.json`. The packed Bun fixtures use a Bun executable on `PATH`. Set
 `DEPENDENCIES_SKILLS_TEST_BUN` to test with a specific Bun executable.
 
 ```sh
