@@ -24,9 +24,15 @@ export interface LockedDependency {
   git?: LockedGit
 }
 
+export interface InstalledPackage {
+  manifest: Record<string, unknown>
+  bundledSkill?: string
+}
+
 export interface ManagerAdapter {
   workspacePatterns?: string[]
   resolve(project: Project, dependency: DirectDependency): LockedDependency | Promise<LockedDependency>
+  inspectInstalled?(project: Project, dependency: DirectDependency, locked: LockedDependency, skill: string): InstalledPackage | undefined
   locateInstalled?(project: Project, dependency: DirectDependency): string | undefined
   verifyInstalled?(project: Project, dependency: DirectDependency, locked: LockedDependency, installedPath: string): void
 }

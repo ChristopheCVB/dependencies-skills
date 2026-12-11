@@ -47,6 +47,12 @@ fail verification. Omitted optional packages are reported separately. If a
 Git dependency's version is missing from the lockfile, the CLI reads it from
 the locked commit in a temporary Git repository outside the workspace.
 
+Yarn 4 supports registry dependencies and full Git pins with either Plug’n’Play
+or `node-modules`, including ZIP-backed and unplugged packages with Plug’n’Play.
+The supported Yarn 4 lockfile metadata versions are 8 through 10. Run
+`yarn install --immutable` before checking or syncing. The packed CLI fixtures
+exercise both linkers with Yarn 4.19.0.
+
 Bun registry dependencies support text `bun.lock` formats 0 through 3,
 including hoisted and isolated installs. Run `bun install --frozen-lockfile`
 before checking or syncing. Migrate legacy `bun.lockb` projects to the text
