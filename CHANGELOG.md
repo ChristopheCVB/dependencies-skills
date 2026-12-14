@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/ChristopheCVB/dependencies-skills/compare/v1.0.1...v1.0.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** bump tar from 8.1.3 to 8.1.5 in the runtime group ([#11](https://github.com/ChristopheCVB/dependencies-skills/issues/11)) ([13e6dba](https://github.com/ChristopheCVB/dependencies-skills/commit/13e6dbaebf809dcca1dc1fa1e1ebd26a746cf34a))
+
 ## [1.0.1](https://github.com/ChristopheCVB/dependencies-skills/compare/v1.0.0...v1.0.1) (2026-12-11)
 
 
