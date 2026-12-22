@@ -44,7 +44,7 @@ The CLI selects the package manager from `--package-manager`, then the root
 `packageManager` declaration. Without either, it requires lockfiles for exactly
 one supported package manager.
 This version supports pnpm registry resolutions and full Git pins with lockfile
-version 9.0, including root packages and workspaces, tested with pnpm 10.34.9.
+version 9.0, including root packages and workspaces, tested with pnpm 12.30.1.
 GitHub codeload archive locks and generic Git locks are supported. Install first
 with `pnpm install --frozen-lockfile`. Missing or mismatched required packages
 fail verification. Omitted optional packages are reported separately. If a
@@ -131,7 +131,7 @@ Each matrix job downloads the tarball by artifact ID and uses GitHub's
 artifact digest verification before running the packed CLI via `npx` in
 temporary consumer workspaces. The matrix covers Node 22.20.0 and
 current Node 22, 24, and 26 releases on Linux, macOS, and native Windows.
-Consumer fixtures use pnpm 10.34.9, npm 10.9.3, Yarn Classic 1.22.22,
+Consumer fixtures use pnpm 12.30.1, npm 10.9.3, Yarn Classic 1.22.22,
 Yarn 4.19.0 with both linkers, and Bun 1.4.4.
 
 ### Publishing

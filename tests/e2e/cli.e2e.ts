@@ -96,7 +96,7 @@ it(
     writeJson(sharedLock, { version: 2, skills: { independent: unrelated } })
     writeJson(join(root, 'package.json'), {
       name: 'fixture-consumer',
-      packageManager: 'pnpm@10.34.9',
+      packageManager: 'pnpm@12.30.1',
       dependencies: { 'is-number': '7.0.0' },
     })
     writeJson(join(root, configName), {
@@ -254,7 +254,7 @@ it(
     mkdirSync(root)
     writeJson(join(root, 'package.json'), {
       name: 'git-consumer',
-      packageManager: 'pnpm@10.34.9',
+      packageManager: 'pnpm@12.30.1',
       dependencies: { 'kit-alias': `git+${genericSource}#moving` },
     })
     const installArgs = [
