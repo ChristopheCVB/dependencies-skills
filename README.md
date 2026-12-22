@@ -17,6 +17,32 @@ the dependency change. `check` leaves the project untouched. It exits with
 verification errors. `sync` exits with `0` after verification and `2` on
 failure.
 
+## How this differs from Vercel Skills
+
+- **Skills bundled with dependencies.** With a `node_modules` install, use
+  `npx skills sync` after installing dependencies. Vercel Skills discovers
+  `SKILL.md`, `skills/*/SKILL.md`, and `dist/skills/*/SKILL.md` in installed
+  packages without extra configuration. Use `npx skills sync --recursive` for
+  dependencies declared in workspaces. When migrating a bundled skill, remove
+  its mapping from `dependencies-skills.json`, its vendored copy, and its
+  `skills-lock.json` entry before syncing.
+  [Vercel sync reference](https://github.com/vercel-labs/skills/blob/v1.12.2/docs/commands.md#skills-sync)
+- **Skills fetched from Git.** Vercel Skills accepts an explicit tag or commit,
+  for example `npx skills add example/ui@v1.2.3 --skill ui`. You maintain that
+  pin independently of the dependency lockfile. With `dependencies-skills`,
+  the mapping uses the exact locked commit for a skill in the Git dependency's
+  own repository, or resolves a tag from the locked dependency version for
+  registry packages and separate repositories.
+  [Vercel source formats](https://github.com/vercel-labs/skills/blob/v1.12.2/docs/commands.md#source-formats)
+- **Verification.** Vercel's `skills sync --frozen-lockfile` verifies bundled
+  skills against `skills-lock.json`. It can pass when the installed package
+  matches the skills lockfile but disagrees with the package-manager lockfile,
+  and it can restore a missing skill copy. The read-only
+  `dependencies-skills check` verifies that the installed dependency agrees
+  with the package-manager lockfile and reports drift in the vendored skill or
+  its lock entry against the dependency-selected revision.
+  [Vercel frozen sync reference](https://github.com/vercel-labs/skills/blob/v1.12.2/docs/commands.md#skills-sync)
+
 ## Configuration
 
 Create [`dependencies-skills.json`](examples/dependencies-skills.json) in the
@@ -88,12 +114,6 @@ project's dependency declaration for the same repository and prefix. An
 override can invalidate that declaration as evidence. To update an unverifiable
 lock, declare the full commit or regenerate the lock with a Bun version that
 records GitHub archive integrity.
-
-If the matching installed package exposes the mapped skill at `SKILL.md`,
-`skills/*/SKILL.md`, or `dist/skills/*/SKILL.md`, remove the mapping. To switch
-to Vercel's `npx skills sync` with a `node_modules` install, remove the
-vendored copy and its `skills-lock.json` entry first. For dependencies declared
-in workspaces, run `npx skills sync --recursive`.
 
 ## Development
 
