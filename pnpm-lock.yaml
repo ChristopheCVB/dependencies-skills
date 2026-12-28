@@ -198,11 +198,11 @@ importers:
         specifier: ^3.3.1
         version: 3.3.1
       skills:
-        specifier: 1.11.0
-        version: 1.11.0
+        specifier: 1.12.2
+        version: 1.12.2
       tar:
-        specifier: 8.1.8
-        version: 8.1.8
+        specifier: 8.1.12
+        version: 8.1.12
       tinyglobby:
         specifier: ^0.2.17
         version: 0.2.17
@@ -963,8 +963,8 @@ packages:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
 
-  skills@1.11.0:
-    resolution: {integrity: sha512-vR7f/MGsM35UERuDF+puDh/7I4YtJEouYMnw1VplAeyvPLu9+sec4Cph6xsZbP0kUpQUEzczb1J5k1SUMFrfrw==}
+  skills@1.12.2:
+    resolution: {integrity: sha512-pXKuBx29GnNqtZcXRmb8tyHhk+IrV62UCLWG0ADeKcsEmlybkWjyy5LG9Lk+JOHBj8g8DmJDj/pKhh/tNoRbeQ==}
     engines: {node: '>=22.20.0'}
     hasBin: true
 
@@ -975,8 +975,8 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  tar@8.1.8:
-    resolution: {integrity: sha512-VXHSeNtzzt82VTI7WeGKcCtH1KiYYYcGk6aghfJpVlIlqxzM6TV9oI7cgJede3gEOkUMDHXBQZ8vnvr7ztvSLw==}
+  tar@8.1.12:
+    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
     engines: {node: '>=22'}
 
   tinybench@6.2.5:
@@ -1554,17 +1554,17 @@ snapshots:
 
   shebang-regex@3.0.0: {}
 
-  skills@1.11.0:
+  skills@1.12.2:
     dependencies:
       nostics: 1.4.0
-      tar: 8.1.8
+      tar: 8.1.12
       yaml: 2.9.1
 
   source-map-js@1.3.0: {}
 
   std-env@4.3.0: {}
 
-  tar@8.1.8: {}
+  tar@8.1.12: {}
 
   tinybench@6.2.5: {}
 
